@@ -5,12 +5,14 @@ Pages with one Pages Function; no framework and no dependencies.
 
 ## Status (as of 2026-12-28)
 
-- Phase 1 is built. Tests: 7 pass (`npm test`).
-- Not verified in the repo's record yet: the signed-in page on the live site. That is the owner's check.
+- Phase 1 is done and live (`5fe5a7f`, `f86f67c`). Tests: 7 pass (`npm test`).
+- Verified 2026-12-28: signed-out requests to the custom domain, the `pages.dev` host and a deployment address all
+  return 302 to Access. The owner signed in and saw all 14 apps listed.
+- Not verified: iPad Safari, and a new subdomain appearing on the live site (covered by a unit test only).
 
 ## Where work picks up next
 
-Get the owner's result for the signed-in page, record it here and close phase 1. Nothing else is planned.
+Nothing is planned. New work starts from the owner's request.
 
 ## Layout
 
@@ -42,6 +44,8 @@ Get the owner's result for the signed-in page, record it here and close phase 1.
   "Index page (read-only)": DNS Read on the zone, Access: Apps and Policies Read on the account, no expiry).
 - To rotate the token: roll it under Manage Account → Account API Tokens, update the Pages secret, then redeploy.
 - The page reads the DNS API on every load; there is no cache.
+- Do not look up a new hostname before its DNS record exists: the home router caches the "does not exist" answer, and
+  the site then looks down at home while public DNS is already right.
 
 ## Decided: do not raise again
 
