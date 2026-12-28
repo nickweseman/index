@@ -137,4 +137,152 @@
       // Fallback: if clipboard is denied, let the user select the address manually.
     }
   });
+
+  let activeEditCard = null;
+
+  function closeRename(card, restoreFocus = false) {
+    if (!card) return;
+    card.classList.remove('is-editing');
+    card.querySelector('.rename-form')?.remove();
+    if (activeEditCard === card) activeEditCard = null;
+    if (restoreFocus) card.querySelector('.edit-btn')?.focus();
+  }
+
+  function updateCardName(card, name, isCustom) {
+    const nameEl = card.querySelector('.name');
+    if (nameEl) nameEl.textContent = name;
+    card.dataset.custom = isCustom ? 'true' : 'false';
+
+    const host = card.dataset.host || '';
+    const sub = card.dataset.sub || '';
+    const hasMcp = card.dataset.mcp === 'true';
+    const llmLabels = [...card.querySelectorAll('.badge-llm')].map((el) => el.textContent || '');
+    card.dataset.search = [name, sub, host, hasMcp ? 'mcp' : '', ...llmLabels].join(' ').toLowerCase();
+
+    const editBtn = card.querySelector('.edit-btn');
+    if (editBtn) {
+      editBtn.title = `Rename ${name}`;
+      editBtn.setAttribute('aria-label', `Rename ${name}`);
+    }
+    const copyBtn = card.querySelector('.copy-btn');
+    if (copyBtn) copyBtn.setAttribute('aria-label', `Copy MCP URL for ${name}`);
+
+    applyFilters();
+  }
+
+  async function saveRename(card, rawValue, form, errorEl) {
+    const host = card.dataset.host || '';
+    const defaultName = card.dataset.defaultName || '';
+    const cleaned = rawValue.replace(/\s+/g, ' ').trim();
+    const toSave = cleaned === defaultName ? '' : cleaned;
+
+    const controls = [...form.querySelectorAll('input, button')];
+    for (const el of controls) el.disabled = true;
+    errorEl.hidden = true;
+    errorEl.textContent = '';
+
+    try {
+      const res = await fetch('/api/names', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+        },
+        body: JSON.stringify({ host, name: toSave }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Save failed (HTTP ${res.status})`);
+
+      const finalName = data.name || defaultName;
+      updateCardName(card, finalName, Boolean(data.name));
+      closeRename(card, true);
+    } catch (err) {
+      errorEl.textContent = err.message || 'Could not save name.';
+      errorEl.hidden = false;
+      for (const el of controls) el.disabled = false;
+      form.querySelector('.rename-input')?.focus();
+    }
+  }
+
+  function openRename(card) {
+    if (activeEditCard && activeEditCard !== card) closeRename(activeEditCard);
+    if (card.classList.contains('is-editing')) return;
+
+    const currentName = card.querySelector('.name')?.textContent || '';
+    const defaultName = card.dataset.defaultName || currentName;
+    const isCustom = card.dataset.custom === 'true';
+
+    const form = document.createElement('form');
+    form.className = 'rename-form';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'rename-input';
+    input.maxLength = 60;
+    input.value = currentName;
+    input.placeholder = defaultName;
+    input.setAttribute('aria-label', 'Entry name');
+
+    const actions = document.createElement('div');
+    actions.className = 'rename-actions';
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'submit';
+    saveBtn.className = 'rename-btn rename-save';
+    saveBtn.textContent = 'Save';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'rename-btn rename-cancel';
+    cancelBtn.textContent = 'Cancel';
+
+    actions.append(saveBtn, cancelBtn);
+
+    const errorEl = document.createElement('p');
+    errorEl.className = 'rename-error';
+    errorEl.setAttribute('role', 'alert');
+    errorEl.hidden = true;
+
+    if (isCustom) {
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.className = 'rename-btn rename-reset';
+      resetBtn.textContent = 'Reset';
+      resetBtn.title = `Reset to "${defaultName}"`;
+      resetBtn.addEventListener('click', () => saveRename(card, '', form, errorEl));
+      actions.append(resetBtn);
+    }
+
+    form.append(input, actions, errorEl);
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      saveRename(card, input.value, form, errorEl);
+    });
+    cancelBtn.addEventListener('click', () => closeRename(card, true));
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeRename(card, true);
+      }
+    });
+
+    card.classList.add('is-editing');
+    const anchor = card.querySelector('.card-header, .card-top');
+    if (anchor) anchor.insertAdjacentElement('afterend', form);
+    else card.prepend(form);
+
+    activeEditCard = card;
+    input.focus();
+    input.select();
+  }
+
+  document.addEventListener('click', (e) => {
+    const editBtn = e.target.closest('.edit-btn');
+    if (!editBtn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const card = editBtn.closest('.card');
+    if (card) openRename(card);
+  });
 })();

@@ -1,4 +1,5 @@
 import { llmsByHost } from './llms.js';
+import { readCustomNames } from './names.js';
 
 const API = 'https://api.cloudflare.com/client/v4';
 const SITE_TIMEOUT_MS = 2500;
@@ -110,22 +111,41 @@ export async function discover(env, fetchFn) {
       return { hosts: new Map(), ok: false };
     },
   );
+  const customLookup = readCustomNames(env.NAMES);
   const records = await listAll(`/zones/${env.CF_ZONE_ID}/dns_records`, env.CF_API_TOKEN, fetchFn);
   const access = await accessLookup;
   const llms = await llmLookup;
+  const custom = await customLookup;
   const zone = env.SITE_HOST.slice(env.SITE_HOST.indexOf('.') + 1);
   const mcpOnly = parseMcpOnly(env.MCP_ONLY);
 
   const sites = await Promise.all(
     hostsFromDns(records, env.SITE_HOST).map(async (host) => {
       const sub = host.slice(0, -zone.length - 1);
-      const [name, hasMcp] = await Promise.all([
+      const [detected, hasMcp] = await Promise.all([
         access.names.get(host) || fetchTitle(host, fetchFn),
         mcpOnly.has(sub) || access.mcp.has(host) || answersAsMcp(host, fetchFn),
       ]);
-      return { host, sub, name: tidyName(name || sub), mcpOnly: mcpOnly.has(sub), hasMcp, llms: llms.hosts.get(host) ?? [] };
+      const defaultName = tidyName(detected || sub);
+      const customName = custom.names.get(host) ?? '';
+      return {
+        host,
+        sub,
+        name: customName || defaultName,
+        defaultName,
+        isCustom: Boolean(customName),
+        mcpOnly: mcpOnly.has(sub),
+        hasMcp,
+        llms: llms.hosts.get(host) ?? [],
+      };
     }),
   );
   sites.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
-  return { sites, namesComplete: access.ok, llmsComplete: llms.ok };
+  return {
+    sites,
+    namesComplete: access.ok,
+    llmsComplete: llms.ok,
+    customNamesComplete: custom.ok,
+    canRename: custom.enabled,
+  };
 }

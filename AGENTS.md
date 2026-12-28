@@ -12,39 +12,49 @@ Pages with one Pages Function; no framework and no dependencies.
   single matching dashboard), dynamic filter chips (`All`, `MCP`, active AI apps), color-coded `MCP` / `Claude` /
   `Gemini` / `Meta Muse` badges, one-click Copy `/mcp` URL buttons on every MCP-enabled card, styled warning/error
   callouts, refreshed `public/icon.svg`, and `public/manifest.webmanifest` + `theme-color` tags for iPad Safari.
-- CSP updated in `src/handle.js` to permit `script-src 'self'` and `manifest-src 'self'` (no inline scripts); `public/app.js`
-  is cache-busted with `?v=<build>` so deploys never serve stale JS.
-- Tests: 14 pass (`npm test`); `npm run build` succeeds.
-- Verified 2026-12-28 (local preview with fake `example.com` data in built-in Chromium webview): desktop (`1280×900`) and
-  iPad portrait (`768×1024`) layouts, search, filter chips, empty-state reset, Copy `/mcp` feedback, degraded warning
-  banners, and 502 error card passed with zero console or CSP errors (rendered in dark mode; light-mode tokens reviewed
-  in CSS only).
+- Custom entry names shipped: inline rename/reset on every card backed by Cloudflare KV (`NAMES` binding, key
+  `custom-names`) and `functions/api/names.js` (`PUT`/`DELETE /api/names`, protected by the existing whole-host Access
+  app plus `X-Requested-With: fetch` check). Removed the obsolete `"Add /mcp to connect an AI app."` note from the
+  Dashboards header.
+- CSP in `src/handle.js` permits `script-src 'self'`, `manifest-src 'self'`, and `connect-src 'self'` (no inline
+  scripts); `public/app.js` is cache-busted with `?v=<build>` so deploys never serve stale JS.
+- Tests: 17 pass (`npm test`); `npm run build` succeeds.
+- Verified 2026-12-28 (local preview with fake `example.com` data and in-memory KV in built-in Chromium webview):
+  inline rename, Enter-to-save, search filtering by renamed title, Reset back to detected name, MCP-only rename, reload
+  persistence, and desktop (`1280×900`) / iPad portrait (`768×1024`) layout with open rename forms passed with zero
+  console or CSP errors.
 - Verified 2026-12-28 (live, prior version): signed-out requests return 302 to Access; owner confirmed MCP marks and AI
   app names live.
-- Not verified: live deploy of the UI redesign, light mode in a real browser, Edge on Windows, iPad Safari, and a new
-  subdomain appearing on the live site (unit test only).
+- Not verified: live deploy with `NAMES` KV namespace bound, light mode in a real browser, Edge on Windows, iPad Safari,
+  and a new subdomain appearing on the live site (unit test only).
 
 ## Where work picks up next
 
-Verify the deployed UI redesign live in Edge on Windows and iPad Safari (light and dark mode), checking search, filter
-chips, Copy `/mcp` buttons, and layout. Address any visual tweaks the owner requests.
+Bind the `NAMES` KV namespace to the Pages project in Cloudflare (and redeploy), then verify the deployed UI and inline
+renaming live in Edge on Windows and iPad Safari (light and dark mode), checking cross-device sync, search, filter chips,
+and Copy `/mcp` buttons.
 
 ## Layout
 
 - `functions/index.js`: the `/` route.
+- `functions/api/names.js`: `PUT`/`DELETE /api/names` for saving and resetting custom entry names in KV.
 - `src/handle.js`: response, headers and the error path.
-- `src/discover.js`: reads DNS and Access apps, filters hostnames, picks names, detects MCP.
+- `src/discover.js`: reads DNS, Access apps, and KV custom names, filters hostnames, picks names, detects MCP.
+- `src/names.js`: KV read/write and validation for custom entry names.
 - `src/llms.js`: which AI apps used each MCP, from Cloudflare's request analytics.
-- `src/page.js`: the HTML and CSS (modern launchpad card grid, badges, toolbar, alerts, error view).
+- `src/page.js`: the HTML and CSS (modern launchpad card grid, inline rename form, badges, toolbar, alerts, error view).
 - `scripts/build.mjs`: writes the git-ignored `src/build.generated.js` (footer commit).
-- `public/`: static files (`app.js` for search/filtering/copy, `icon.svg`, `manifest.webmanifest`).
+- `public/`: static files (`app.js` for search/filtering/copy/rename, `icon.svg`, `manifest.webmanifest`).
 - `tests/`: invented data on `example.com`.
 
 ## How discovery works
 
-- DNS decides what is listed. Access names and page titles only affect labels, so a failure there cannot drop a site.
+- DNS decides what is listed. Custom names, Access names, and page titles only affect labels, so a failure there cannot
+  drop a site.
 - To list a new app: give it a proxied DNS record, which a Pages custom domain or a tunnel route does already.
-- To rename an entry: rename its whole-host Access app. For a public app, change its page `<title>`.
+- To rename an entry: click the pencil icon on its card (saved in KV `NAMES`, overrides Access/title/subdomain, preserves
+  exact casing; Reset reverts to the detected name). Without `NAMES` bound, edit buttons are hidden and Access app name
+  or page `<title>` is used.
 - A new app is listed under Dashboards. If it only serves MCP, add its subdomain to `MCP_ONLY` and redeploy.
 - An Access app only names a host if it covers the whole host, so `/mcp` and OAuth apps are ignored.
 
@@ -71,8 +81,8 @@ chips, Copy `/mcp` buttons, and layout. Address any visual tweaks the owner requ
 ## Environment
 
 - Pages project: build `npm run build`, output `public`, production branch `master`, preview deployments off.
-- Production variables: `SITE_HOST`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `MCP_ONLY` (comma-separated subdomains) and the secret
-  `CF_API_TOKEN`.
+- Production variables: `SITE_HOST`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `MCP_ONLY` (comma-separated subdomains), the secret
+  `CF_API_TOKEN`, and KV namespace binding `NAMES` (for custom entry names).
 - The token is account-owned and named "Index page (read-only)", with no expiry. Permissions: DNS Read and Analytics Read on
   the zone, and Access: Apps and Policies Read on the account.
 - To change its permissions: Manage Account → Account API Tokens (not the profile's API tokens page), then edit the existing
@@ -113,3 +123,6 @@ chips, Copy `/mcp` buttons, and layout. Address any visual tweaks the owner requ
   verification in built-in Chromium webview caught and fixed three issues before push: dark-mode `.btn-primary` contrast
   (`#fff` on `#2563eb` instead of `#60a5fa`), compact `.card-meta` row with `/mcp` copy button on 4-badge cards, and
   shorter search placeholder to avoid clipping at `768px`.
+- 2026-12-28: custom entry names via Cloudflare KV (`NAMES` binding) and inline rename/reset UI on every card; removed
+  obsolete `"Add /mcp to connect an AI app."` subtitle. Files changed: `src/names.js`, `functions/api/names.js`,
+  `src/discover.js`, `src/handle.js`, `src/page.js`, `public/app.js`, `tests/index.test.js`, `SPEC.md`, `AGENTS.md`.

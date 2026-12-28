@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hostsFromDns, mcpHostsFromAccess, namesFromAccess, tidyName, titleFromHtml } from '../src/discover.js';
 import { handle } from '../src/handle.js';
+import { CUSTOM_NAMES_KEY, handleNameUpdate } from '../src/names.js';
 
 const env = { CF_API_TOKEN: 't0ken', CF_ACCOUNT_ID: 'acct', CF_ZONE_ID: 'zone', SITE_HOST: 'index.example.com' };
 const rec = (name, extra) => ({ type: 'CNAME', name, proxied: true, ...extra });
@@ -172,11 +173,113 @@ test('analytics failure keeps the list and says AI apps are missing', async () =
   assert.match(html, />One</);
 });
 
-test('CSP permits self script only and cache-busts app.js with the build sha', async () => {
+test('CSP permits self script and connect-src and cache-busts app.js with the build sha', async () => {
   const res = await handle(env, fakeFetch({ dns: [[rec('one.example.com')]] }), 'abc1234');
   const csp = res.headers.get('content-security-policy');
   assert.match(csp, /script-src 'self'/);
+  assert.match(csp, /connect-src 'self'/);
   assert.doesNotMatch(csp, /script-src[^;]*unsafe-inline/);
   const html = await res.text();
   assert.match(html, /<script src="\/app\.js\?v=abc1234" defer><\/script>/);
+  assert.doesNotMatch(html, /class="edit-btn"/);
+});
+
+function fakeKv(initial = {}, { failGet = false, failPut = false } = {}) {
+  const store = new Map(Object.entries(initial));
+  return {
+    async get(key, type) {
+      if (failGet) throw new Error('kv down');
+      const val = store.get(key);
+      if (val == null) return null;
+      return type === 'json' ? JSON.parse(val) : val;
+    },
+    async put(key, val) {
+      if (failPut) throw new Error('kv write failed');
+      store.set(key, val);
+    },
+    readRaw(key) {
+      return store.get(key);
+    },
+  };
+}
+
+test('custom names from KV override detected names, preserve casing, and enable edit buttons', async () => {
+  const NAMES = fakeKv({
+    [CUSTOM_NAMES_KEY]: JSON.stringify({ 'one.example.com': 'n8n', 'two.example.com': 'Aardvark' }),
+  });
+  const fetchFn = fakeFetch({
+    dns: [[rec('one.example.com'), rec('two.example.com'), rec('three.example.com')]],
+    access: [[{ name: 'Original One', destinations: [{ uri: 'one.example.com' }] }]],
+  });
+  const html = await (await handle({ ...env, NAMES }, fetchFn, 'b')).text();
+  assert.deepEqual([...html.matchAll(/class="name">([^<]*)/g)].map((m) => m[1]), ['Aardvark', 'n8n', 'Three']);
+  assert.match(html, /data-host="one\.example\.com"[^>]*data-default-name="Original One"[^>]*data-custom="true"/);
+  assert.match(html, /data-host="three\.example\.com"[^>]*data-default-name="Three"[^>]*data-custom="false"/);
+  assert.equal([...html.matchAll(/class="edit-btn"/g)].length, 3);
+});
+
+test('KV read failure still lists all sites with default names and shows a warning', async () => {
+  const NAMES = fakeKv({}, { failGet: true });
+  const fetchFn = fakeFetch({ dns: [[rec('one.example.com')]] });
+  const res = await handle({ ...env, NAMES }, fetchFn, 'b');
+  const html = await res.text();
+  assert.equal(res.status, 200);
+  assert.match(html, /Custom names could not be loaded/);
+  assert.match(html, /class="name">One</);
+});
+
+test('handleNameUpdate saves, resets, and validates custom names', async () => {
+  const NAMES = fakeKv();
+  const makeReq = (method, body, headers = { 'x-requested-with': 'fetch' }) =>
+    new Request('https://index.example.com/api/names', {
+      method,
+      headers: { 'content-type': 'application/json', ...headers },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+
+  // Missing KV binding -> 503
+  assert.equal((await handleNameUpdate(makeReq('PUT', { host: 'one.example.com', name: 'Hi' }), env)).status, 503);
+
+  // Missing CSRF header -> 403
+  assert.equal(
+    (await handleNameUpdate(makeReq('PUT', { host: 'one.example.com', name: 'Hi' }, {}), { ...env, NAMES })).status,
+    403,
+  );
+
+  // Invalid host / outside zone -> 400
+  assert.equal(
+    (await handleNameUpdate(makeReq('PUT', { host: 'evil.other.com', name: 'Hi' }), { ...env, NAMES })).status,
+    400,
+  );
+  assert.equal(
+    (await handleNameUpdate(makeReq('PUT', { host: 'index.example.com', name: 'Hi' }), { ...env, NAMES })).status,
+    400,
+  );
+
+  // Too long -> 400
+  assert.equal(
+    (await handleNameUpdate(makeReq('PUT', { host: 'one.example.com', name: 'a'.repeat(61) }), { ...env, NAMES })).status,
+    400,
+  );
+
+  // Valid PUT trims whitespace and saves
+  const saveRes = await handleNameUpdate(makeReq('PUT', { host: 'one.example.com', name: '  My   App  ' }), {
+    ...env,
+    NAMES,
+  });
+  assert.equal(saveRes.status, 200);
+  assert.deepEqual(await saveRes.json(), { ok: true, host: 'one.example.com', name: 'My App' });
+  assert.deepEqual(JSON.parse(NAMES.readRaw(CUSTOM_NAMES_KEY)), { 'one.example.com': 'My App' });
+
+  // Empty PUT resets/deletes
+  const resetRes = await handleNameUpdate(makeReq('PUT', { host: 'one.example.com', name: '   ' }), { ...env, NAMES });
+  assert.equal(resetRes.status, 200);
+  assert.deepEqual(await resetRes.json(), { ok: true, host: 'one.example.com', name: null });
+  assert.deepEqual(JSON.parse(NAMES.readRaw(CUSTOM_NAMES_KEY)), {});
+
+  // DELETE also resets
+  await handleNameUpdate(makeReq('PUT', { host: 'two.example.com', name: 'Two Custom' }), { ...env, NAMES });
+  const delRes = await handleNameUpdate(makeReq('DELETE', { host: 'two.example.com' }), { ...env, NAMES });
+  assert.equal(delRes.status, 200);
+  assert.deepEqual(JSON.parse(NAMES.readRaw(CUSTOM_NAMES_KEY)), {});
 });

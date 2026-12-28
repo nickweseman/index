@@ -9,7 +9,7 @@ appears by itself: nobody edits a list.
 
 - List every proxied A, AAAA or CNAME hostname under the zone, except the apex, `www` and the index itself.
 - Read the list live on each page load, with no dependency on the owner's PC.
-- Label each entry with its Cloudflare Access app name, else its page title, else its subdomain.
+- Label each entry with its custom name (if set in KV), else its Cloudflare Access app name, else its page title, else its subdomain. Allow renaming or resetting any entry inline from the page.
 - Separate apps with a page to open ("Dashboards") from those that only serve MCP ("MCP only"). MCP-only entries show
   their `/mcp` address instead of a link.
 - Mark each dashboard that also has MCP. For every app with MCP, name the AI apps (Claude, Gemini, Meta Muse) that used it
@@ -30,3 +30,5 @@ appears by itself: nobody edits a list.
 - 2026-12-28: MCP-only apps are named in a Pages variable, because nothing in Cloudflare says whether an app has a page.
 - 2026-12-28: AI apps are shown by recent use in Cloudflare's request analytics, not by a list of configured connections.
   The apps store their own sign-ins separately, and a hand-kept list would go stale.
+- 2026-12-28: custom entry names are stored in a Cloudflare KV namespace (`NAMES`) so renames sync across PC and iPad and
+  can be edited directly on the page behind the existing Access policy.
