@@ -95,13 +95,15 @@ test('DNS failure is a visible error, not an empty list', async () => {
   assert.match(await res.text(), /did not return the list/);
 });
 
-test('MCP-only apps get their own section and address, not a link', async () => {
+test('MCP-only apps get their own section with a /mcp copy button and no link', async () => {
   const fetchFn = fakeFetch({ dns: [[rec('one.example.com'), rec('two.example.com')]] });
   const html = await (await handle({ ...env, MCP_ONLY: ' Two , ' }, fetchFn, 'b')).text();
   const [dashboards, mcp] = html.split('<h2>MCP only</h2>');
   assert.match(dashboards, /<h2>Dashboards<\/h2>.*href="https:\/\/one\.example\.com\/"/s);
   assert.doesNotMatch(dashboards, /two\.example/);
-  assert.match(mcp, />two\.example\.com\/mcp</);
+  assert.doesNotMatch(mcp, />two\.example\.com\/mcp</);
+  assert.match(mcp, /class="sub">two</);
+  assert.match(mcp, /data-copy="https:\/\/two\.example\.com\/mcp"[^>]*>.*<span class="copy-label">\/mcp<\/span>/);
   assert.doesNotMatch(mcp, /href=/);
 });
 

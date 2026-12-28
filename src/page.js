@@ -309,9 +309,6 @@ h2{
   grid-template-columns:repeat(auto-fill,minmax(min(100%,19.5rem),1fr));
   gap:.875rem;
 }
-.grid-mcp{
-  grid-template-columns:repeat(auto-fill,minmax(min(100%,24rem),1fr));
-}
 .card{
   position:relative;
   display:flex;
@@ -345,12 +342,14 @@ h2{
   justify-content:space-between;
   gap:.5rem;
 }
-.card-link{
+.card-link,.card-title{
   display:flex;
   flex-direction:column;
   gap:.25rem;
   min-width:0;
   flex:1;
+}
+.card-link{
   color:inherit;
   text-decoration:none;
 }
@@ -364,12 +363,6 @@ h2{
   pointer-events:none;
 }
 .card-link:focus-visible{outline:none}
-.card-top{
-  display:flex;
-  align-items:flex-start;
-  justify-content:space-between;
-  gap:.65rem;
-}
 .card-top-actions{
   display:flex;
   align-items:center;
@@ -532,24 +525,6 @@ h2{
 }
 .copy-btn.is-copied .ico-copy{display:none}
 .copy-btn.is-copied .ico-check{display:inline-block}
-.endpoint{
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:.6rem;
-  padding:.45rem .5rem .45rem .75rem;
-  border-radius:10px;
-  border:1px solid var(--border);
-  background:var(--bg);
-}
-.address{
-  font:400 .8125rem/1.4 var(--font-mono);
-  color:var(--ink);
-  overflow-wrap:anywhere;
-  user-select:all;
-  -webkit-user-select:all;
-}
-.quiet{margin:0;color:var(--muted);font-size:.8125rem}
 .empty{
   padding:2.25rem 1.5rem;
   border-radius:var(--radius);
@@ -701,19 +676,17 @@ const dashboardCard = (site, canRename) => {
   );
 };
 
-const mcpCard = (site, llmsComplete, canRename) => {
-  const { host, name, llms } = site;
-  const activity = llms.length
-    ? `<div class="badges">${llmBadges(llms)}</div>`
-    : llmsComplete
-      ? `<p class="quiet">No AI activity in the last ${LLM_DAYS} days</p>`
-      : '';
+const mcpCard = (site, canRename) => {
+  const { host, sub, name, llms } = site;
+  const actions = canRename ? `<div class="card-top-actions">${editButton(name)}</div>` : '';
   return (
     `<li class="card card-mcp" ${cardAttrs(site)}>` +
-    `<div class="card-top"><span class="name">${esc(name)}</span>` +
-    `<div class="card-top-actions">${canRename ? editButton(name) : ''}<span class="badge badge-mcp">MCP only</span></div></div>` +
-    `<div class="endpoint"><code class="address">${esc(host)}/mcp</code>${copyButton(host, name, 'Copy')}</div>` +
-    `${activity}</li>`
+    `<div class="card-header">` +
+    `<div class="card-title"><span class="name">${esc(name)}</span><span class="sub">${esc(sub)}</span></div>` +
+    `${actions}` +
+    `</div>` +
+    `<div class="card-meta"><div class="badges"><span class="badge badge-mcp">MCP</span>${llmBadges(llms)}</div>${copyButton(host, name, '/mcp')}</div>` +
+    `</li>`
   );
 };
 
@@ -789,7 +762,7 @@ export function renderIndex({ sites, namesComplete, llmsComplete, customNamesCom
     ? `<section class="section" data-section="mcp">` +
       `<div class="section-head"><div class="section-title"><h2>MCP only</h2><span class="section-count">${mcp.length}</span></div>` +
       `<p class="about">No web page to open. Copy the endpoint to connect an AI app.</p></div>` +
-      `<ul class="grid grid-mcp">${mcp.map((s) => mcpCard(s, llmsComplete, canRename)).join('')}</ul></section>`
+      `<ul class="grid">${mcp.map((s) => mcpCard(s, canRename)).join('')}</ul></section>`
     : '';
 
   const noResults =

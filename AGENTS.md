@@ -16,6 +16,8 @@ Pages with Pages Functions; no framework and no dependencies.
   (`NAMES` binding to KV namespace `index-names`, key `custom-names`) and `functions/api/names.js`
   (`PUT`/`DELETE /api/names`, protected by the existing whole-host Access app plus `X-Requested-With: fetch` check).
   Removed the obsolete `"Add /mcp to connect an AI app."` note from the Dashboards header.
+- MCP-only cards now match Dashboards cards: show the subdomain instead of the full `<host>/mcp` address, use the same
+  `.grid` sizing, `MCP` + AI app badges, and `/mcp` copy button (with no link).
 - CSP in `src/handle.js` permits `script-src 'self'`, `manifest-src 'self'`, and `connect-src 'self'` (no inline
   scripts); `public/app.js` is cache-busted with `?v=<build>` so deploys never serve stale JS.
 - Tests: 17 pass (`npm test`); `npm run build` succeeds.
@@ -129,3 +131,6 @@ rename, reset, cross-device sync, search, filter chips, and Copy `/mcp` buttons.
   bound `NAMES` to Pages production via Cloudflare API, and redeployed successfully. Files changed: `src/names.js`,
   `functions/api/names.js`, `src/discover.js`, `src/handle.js`, `src/page.js`, `public/app.js`, `tests/index.test.js`,
   `SPEC.md`, `AGENTS.md`.
+- 2026-12-28: aligned MCP-only cards with Dashboards cards (`src/page.js`, `tests/index.test.js`, `SPEC.md`,
+  `AGENTS.md`): removed the printed `<host>/mcp` endpoint box in favor of the subdomain + same `.card-meta` row
+  (`MCP` + AI app badges and `/mcp` copy button) and shared `.grid` column sizing.

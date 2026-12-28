@@ -10,8 +10,8 @@ appears by itself: nobody edits a list.
 - List every proxied A, AAAA or CNAME hostname under the zone, except the apex, `www` and the index itself.
 - Read the list live on each page load, with no dependency on the owner's PC.
 - Label each entry with its custom name (if set in KV), else its Cloudflare Access app name, else its page title, else its subdomain. Allow renaming or resetting any entry inline from the page.
-- Separate apps with a page to open ("Dashboards") from those that only serve MCP ("MCP only"). MCP-only entries show
-  their `/mcp` address instead of a link.
+- Separate apps with a page to open ("Dashboards") from those that only serve MCP ("MCP only"). MCP-only entries use
+  the same card layout and `/mcp` copy button as Dashboards without a link.
 - Mark each dashboard that also has MCP. For every app with MCP, name the AI apps (Claude, Gemini, Meta Muse) that used it
   in the last 7 days.
 - If Cloudflare cannot be read, say so. Never show an empty or partial list as if it were complete.
