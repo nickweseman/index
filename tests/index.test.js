@@ -131,9 +131,12 @@ test('dashboards with MCP are marked, from Access or from a Bearer challenge', a
     },
   });
   const html = await (await handle(env, fetchFn, 'b')).text();
-  const marked = [...html.matchAll(/class="name">([^<]*)<(?:(?!<\/li>).)*class="llms">MCP</g)].map((m) => m[1]);
+  const marked = [...html.matchAll(/class="name">([^<]*)<(?:(?!<\/li>).)*badge-mcp">MCP</g)].map((m) => m[1]);
   assert.deepEqual(marked, ['Access', 'Bearer']);
-  assert.equal([...html.matchAll(/<li>/g)].length, 5);
+  assert.equal([...html.matchAll(/<li class="card\b/g)].length, 5);
+  assert.match(html, /data-copy="https:\/\/access\.example\.com\/mcp"/);
+  assert.match(html, /data-copy="https:\/\/bearer\.example\.com\/mcp"/);
+  assert.doesNotMatch(html, /data-copy="https:\/\/plain\.example\.com\/mcp"/);
 });
 
 test('AI apps are listed per app, once each, and only where there is MCP', async () => {
@@ -147,7 +150,18 @@ test('AI apps are listed per app, once each, and only where there is MCP', async
     ],
   });
   const html = await (await handle({ ...env, MCP_ONLY: 'two' }, fetchFn, 'b')).text();
-  assert.deepEqual([...html.matchAll(/class="llms">([^<]*)/g)].map((m) => m[1]), ['MCP: Claude, Gemini, Meta Muse', 'Gemini']);
+  const perCard = [...html.matchAll(/<li class="card\b[\s\S]*?<\/li>/g)].map((m) => ({
+    name: /class="name">([^<]*)/.exec(m[0])[1],
+    llms: [...m[0].matchAll(/badge-llm"[^>]*>([^<]*)/g)].map((x) => x[1]),
+  }));
+  assert.deepEqual(perCard, [
+    { name: 'One', llms: ['Claude', 'Gemini', 'Meta Muse'] },
+    { name: 'Plain', llms: [] },
+    { name: 'Two', llms: ['Gemini'] },
+  ]);
+  assert.match(html, /data-filter="claude"/);
+  assert.match(html, /data-filter="gemini"/);
+  assert.match(html, /data-filter="meta-muse"/);
 });
 
 test('analytics failure keeps the list and says AI apps are missing', async () => {
@@ -156,4 +170,13 @@ test('analytics failure keeps the list and says AI apps are missing', async () =
   assert.equal(res.status, 200);
   assert.match(html, /did not say which AI apps/);
   assert.match(html, />One</);
+});
+
+test('CSP permits self script only and cache-busts app.js with the build sha', async () => {
+  const res = await handle(env, fakeFetch({ dns: [[rec('one.example.com')]] }), 'abc1234');
+  const csp = res.headers.get('content-security-policy');
+  assert.match(csp, /script-src 'self'/);
+  assert.doesNotMatch(csp, /script-src[^;]*unsafe-inline/);
+  const html = await res.text();
+  assert.match(html, /<script src="\/app\.js\?v=abc1234" defer><\/script>/);
 });

@@ -5,18 +5,23 @@ Pages with one Pages Function; no framework and no dependencies.
 
 ## Status (as of 2026-12-28)
 
-- Phase 1 is done and live (`5fe5a7f`, `f86f67c`). The Dashboards / MCP only split followed (`7f24831`).
-- Done and live (`8d72d8d`): each app with MCP is marked, with the AI apps (Claude, Gemini, Meta Muse) that used it in the
-  last 7 days.
-- Tests: 13 pass (`npm test`).
-- Verified 2026-12-28: signed-out requests to the custom domain and the `pages.dev` host return 302 to Access, also after
-  the split was deployed. The owner signed in and saw all 14 apps, on the version before the split.
-- Verified 2026-12-28: the owner checked the live page with the MCP marks and AI app names and said it looks right.
-- Not verified: iPad Safari, and a new subdomain appearing on the live site (unit test only).
+- Phase 1 is done and live (`5fe5a7f`, `f86f67c`). The Dashboards / MCP only split (`7f24831`) and MCP marks with 7-day
+  AI app names (`8d72d8d`) are live.
+- UI redesign shipped: modern launchpad card grid, instant search (`/` shortcut) and capability/AI-client
+  filter chips, color-coded `MCP` and AI client badges, one-click Copy `/mcp` URL buttons on all MCP-enabled apps,
+  styled warning/error callouts, refreshed `icon.svg`, and web manifest (`public/app.js`, `public/manifest.webmanifest`).
+- Tests: 14 pass (`npm test`); `npm run build` succeeds.
+- Verified 2026-12-28 (local preview with fake `example.com` data in built-in Chromium webview): desktop (1280×900) and
+  iPad portrait (768×1024) layouts, search, filter chips, Copy `/mcp` feedback, degraded warning banners, and 502 error
+  card passed with zero console or CSP errors (rendered in dark mode; light-mode tokens reviewed in CSS only).
+- Verified 2026-12-28 (live, prior version): signed-out requests return 302 to Access; owner confirmed MCP marks and AI
+  app names live.
+- Not verified: live deploy of the UI redesign, light mode in a real browser, Edge on Windows, iPad Safari, and a new
+  subdomain appearing on the live site (unit test only).
 
 ## Where work picks up next
 
-Nothing is open. New work starts from the owner's request.
+Verify the deployed UI redesign live in Edge on Windows and iPad Safari (light and dark mode).
 
 ## Layout
 
@@ -24,9 +29,10 @@ Nothing is open. New work starts from the owner's request.
 - `src/handle.js`: response, headers and the error path.
 - `src/discover.js`: reads DNS and Access apps, filters hostnames, picks names, detects MCP.
 - `src/llms.js`: which AI apps used each MCP, from Cloudflare's request analytics.
-- `src/page.js`: the HTML and CSS.
+- `src/page.js`: the HTML and CSS (modern launchpad card grid, badges, toolbar, alerts, error view).
 - `scripts/build.mjs`: writes the git-ignored `src/build.generated.js` (footer commit).
-- `public/`: static files. `tests/`: invented data on `example.com`.
+- `public/`: static files (`app.js` for search/filtering/copy, `icon.svg`, `manifest.webmanifest`).
+- `tests/`: invented data on `example.com`.
 
 ## How discovery works
 

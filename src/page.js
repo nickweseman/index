@@ -1,108 +1,692 @@
 import { LLM_DAYS } from './llms.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+const ICONS = {
+  brand:
+    '<svg class="brand-icon" viewBox="0 0 32 32" aria-hidden="true">' +
+    '<rect width="32" height="32" rx="8" fill="currentColor"/>' +
+    '<rect x="6.5" y="6.5" width="8" height="8" rx="2" fill="#fff"/>' +
+    '<rect x="17.5" y="6.5" width="8" height="8" rx="2" fill="#fff" fill-opacity=".72"/>' +
+    '<rect x="6.5" y="17.5" width="8" height="8" rx="2" fill="#fff" fill-opacity=".72"/>' +
+    '<rect x="17.5" y="17.5" width="8" height="8" rx="2" fill="#fff" fill-opacity=".45"/>' +
+    '</svg>',
+  search:
+    '<svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>',
+  refresh:
+    '<svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M16.2 10a6.2 6.2 0 1 1-1.6-4.2"/><path d="M16.5 3.8v3.4h-3.4"/></svg>',
+  arrow:
+    '<svg class="ico arrow" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M6 14L14 6"/><path d="M7.5 6H14v6.5"/></svg>',
+  copy:
+    '<svg class="ico ico-copy" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<rect x="7" y="7" width="9" height="9" rx="2"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg>',
+  check:
+    '<svg class="ico ico-check" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>',
+  alert:
+    '<svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M10 3.2L17.6 16a1.1 1.1 0 0 1-.95 1.65H3.35A1.1 1.1 0 0 1 2.4 16L10 3.2z"/>' +
+    '<path d="M10 8v3.7"/><circle cx="10" cy="14.3" r=".7" fill="currentColor" stroke="none"/></svg>',
+};
 
 const CSS = `
-:root{color-scheme:light dark;--paper:#f3f5f1;--ink:#17251f;--soft:#52635b;--rule:#aebbb3;--mark:#a3341f}
-@media(prefers-color-scheme:dark){:root{--paper:#121a17;--ink:#e6ece7;--soft:#9aaba2;--rule:#45554d;--mark:#f08a6c}}
+:root{
+  color-scheme:light dark;
+  --bg:#f6f7f9;
+  --surface:#ffffff;
+  --surface-hover:#fafbfc;
+  --subtle:#eef1f5;
+  --border:#e2e6ec;
+  --border-strong:#c5cdd8;
+  --ink:#0f172a;
+  --muted:#5b6574;
+  --accent:#2563eb;
+  --accent-hover:#1d4ed8;
+  --btn-bg:#2563eb;
+  --btn-hover:#1d4ed8;
+  --accent-soft:rgba(37,99,235,.09);
+  --accent-bd:rgba(37,99,235,.24);
+  --mcp-bg:rgba(79,70,229,.09);
+  --mcp-fg:#4338ca;
+  --mcp-bd:rgba(79,70,229,.22);
+  --claude-bg:rgba(217,119,6,.10);
+  --claude-fg:#b45309;
+  --claude-bd:rgba(217,119,6,.24);
+  --gemini-bg:rgba(37,99,235,.10);
+  --gemini-fg:#1d4ed8;
+  --gemini-bd:rgba(37,99,235,.24);
+  --muse-bg:rgba(5,150,105,.10);
+  --muse-fg:#047857;
+  --muse-bd:rgba(5,150,105,.24);
+  --ok-bg:rgba(5,150,105,.12);
+  --ok-fg:#047857;
+  --ok-bd:rgba(5,150,105,.28);
+  --warn-bg:#fffbeb;
+  --warn-fg:#92400e;
+  --warn-bd:#fde68a;
+  --err-bg:#fef2f2;
+  --err-fg:#991b1b;
+  --err-bd:#fecaca;
+  --shadow:0 1px 2px rgba(15,23,42,.04);
+  --shadow-hover:0 8px 20px -8px rgba(15,23,42,.14),0 2px 4px rgba(15,23,42,.05);
+  --radius:14px;
+  --font-sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --font-mono:ui-monospace,"Cascadia Code","SF Mono",Consolas,Menlo,monospace;
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --bg:#0c0f14;
+    --surface:#141921;
+    --surface-hover:#1a212c;
+    --subtle:#1c2432;
+    --border:#252e3d;
+    --border-strong:#3a485f;
+    --ink:#f1f5f9;
+    --muted:#94a3b8;
+    --accent:#60a5fa;
+    --accent-hover:#93c5fd;
+    --btn-bg:#2563eb;
+    --btn-hover:#3b82f6;
+    --accent-soft:rgba(96,165,250,.14);
+    --accent-bd:rgba(96,165,250,.32);
+    --mcp-bg:rgba(129,140,248,.14);
+    --mcp-fg:#a5b4fc;
+    --mcp-bd:rgba(129,140,248,.28);
+    --claude-bg:rgba(251,191,36,.13);
+    --claude-fg:#fcd34d;
+    --claude-bd:rgba(251,191,36,.26);
+    --gemini-bg:rgba(96,165,250,.14);
+    --gemini-fg:#93c5fd;
+    --gemini-bd:rgba(96,165,250,.28);
+    --muse-bg:rgba(52,211,153,.13);
+    --muse-fg:#6ee7b7;
+    --muse-bd:rgba(52,211,153,.26);
+    --ok-bg:rgba(52,211,153,.16);
+    --ok-fg:#6ee7b7;
+    --ok-bd:rgba(52,211,153,.32);
+    --warn-bg:rgba(245,158,11,.10);
+    --warn-fg:#fcd34d;
+    --warn-bd:rgba(245,158,11,.28);
+    --err-bg:rgba(248,113,113,.10);
+    --err-fg:#fca5a5;
+    --err-bd:rgba(248,113,113,.28);
+    --shadow:0 1px 2px rgba(0,0,0,.25);
+    --shadow-hover:0 10px 24px -8px rgba(0,0,0,.55),0 2px 6px rgba(0,0,0,.3);
+  }
+}
 *{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);font:1.1875rem/1.4 Constantia,"Iowan Old Style",Palatino,Georgia,serif}
-.sheet{max-width:62rem;margin:0 auto;padding:clamp(1.5rem,5vw,4rem) clamp(1.25rem,5vw,3rem) 2rem}
-h1{font-size:clamp(2.25rem,6vw,3.25rem);font-weight:400;line-height:1.1;letter-spacing:-.02em;margin:0 0 clamp(1.5rem,4vw,2.75rem)}
-ul{list-style:none;margin:0;padding:0}
-.index{columns:2 22rem;column-gap:4rem}
-.letter{break-inside:avoid;display:grid;grid-template-columns:2rem 1fr;padding-bottom:.75rem}
-h2{margin:0 0 1rem;padding-bottom:.35rem;border-bottom:1px solid var(--rule);font-size:1.5rem;font-weight:400;line-height:1.25}
-.about{margin:0 0 .75rem;color:var(--soft);font-size:1rem}
-.mcp{margin-top:2.25rem}
-.mcp li{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .5rem;padding:.55rem 0}
-.address{font:.9375rem/1.4 Consolas,ui-monospace,Menlo,monospace;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
-h3{margin:0;padding-top:.55rem;font-size:1.1875rem;line-height:1.4;font-weight:700;color:var(--mark)}
-a{display:flex;align-items:baseline;gap:.5rem;min-height:44px;padding:.55rem 0;color:inherit;text-decoration:none}
-.name{overflow-wrap:anywhere}
-.llms{margin:-.5rem 0 .4rem;color:var(--soft);font-size:1rem;pointer-events:none}
-.mcp .llms{flex-basis:100%;margin:0}
-.lead{flex:1;min-width:1rem;border-bottom:2px dotted var(--rule)}
-.sub{flex:none;max-width:60%;color:var(--soft);font-size:1rem;overflow-wrap:anywhere}
-a:hover .name,a:focus-visible .name{text-decoration:underline;text-decoration-color:var(--mark);text-underline-offset:.2em}
-a:hover .lead{border-color:var(--mark)}
-a:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
-.note{max-width:38rem;margin:0 0 2rem;padding-left:1rem;border-left:3px solid var(--mark)}
-.retry{display:inline;color:var(--mark);text-decoration:underline}
-footer{margin-top:2.5rem;color:var(--soft);font-size:.875rem}
-@media print{footer{display:none}}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;
+  min-height:100dvh;
+  background:var(--bg);
+  color:var(--ink);
+  font:400 1rem/1.5 var(--font-sans);
+  -webkit-font-smoothing:antialiased;
+}
+.shell{
+  max-width:72rem;
+  margin:0 auto;
+  padding:clamp(1.25rem,3.5vw,2.75rem) clamp(1rem,3.5vw,2.25rem) 2.5rem;
+  min-height:100dvh;
+  display:flex;
+  flex-direction:column;
+}
+main{flex:1}
+.ico{width:1rem;height:1rem;flex:none;display:inline-block;vertical-align:middle}
+.topbar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:1rem;
+  flex-wrap:wrap;
+  margin-bottom:1.5rem;
+}
+.brand{display:flex;align-items:center;gap:.85rem;min-width:0}
+.brand-icon{width:2.5rem;height:2.5rem;color:var(--accent);flex:none;filter:drop-shadow(0 2px 6px rgba(37,99,235,.22))}
+h1{margin:0;font-size:clamp(1.5rem,3vw,1.875rem);font-weight:700;letter-spacing:-.025em;line-height:1.15}
+.summary{margin:.15rem 0 0;color:var(--muted);font-size:.875rem;line-height:1.3}
+.refresh{
+  display:inline-flex;
+  align-items:center;
+  gap:.45rem;
+  min-height:40px;
+  padding:.5rem .9rem;
+  border-radius:10px;
+  border:1px solid var(--border);
+  background:var(--surface);
+  color:var(--ink);
+  font:500 .875rem/1 var(--font-sans);
+  text-decoration:none;
+  box-shadow:var(--shadow);
+  transition:border-color .15s,background .15s,transform .15s;
+}
+.refresh:hover{border-color:var(--border-strong);background:var(--surface-hover)}
+.refresh:active{transform:scale(.98)}
+.refresh:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.toolbar{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:.75rem 1rem;
+  margin-bottom:1.75rem;
+}
+.search-wrap{
+  position:relative;
+  flex:1 1 16rem;
+  max-width:26rem;
+  display:flex;
+  align-items:center;
+}
+.search-wrap .ico{
+  position:absolute;
+  left:.85rem;
+  color:var(--muted);
+  pointer-events:none;
+}
+#search{
+  width:100%;
+  min-height:42px;
+  padding:.55rem 2.75rem .55rem 2.45rem;
+  border-radius:11px;
+  border:1px solid var(--border);
+  background:var(--surface);
+  color:var(--ink);
+  font:400 .9375rem/1.3 var(--font-sans);
+  box-shadow:var(--shadow);
+  appearance:none;
+  transition:border-color .15s,box-shadow .15s;
+}
+#search::placeholder{color:var(--muted)}
+#search::-webkit-search-cancel-button{display:none}
+#search:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.kbd{
+  position:absolute;
+  right:.65rem;
+  padding:.15rem .42rem;
+  border-radius:6px;
+  border:1px solid var(--border);
+  background:var(--subtle);
+  color:var(--muted);
+  font:600 .75rem/1.2 var(--font-mono);
+  pointer-events:none;
+}
+#search:focus ~ .kbd,#search:not(:placeholder-shown) ~ .kbd{display:none}
+#search-clear{
+  position:absolute;
+  right:.35rem;
+  width:32px;
+  height:32px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:var(--muted);
+  font:500 1.1rem/1 var(--font-sans);
+  cursor:pointer;
+  display:grid;
+  place-items:center;
+}
+#search-clear[hidden]{display:none}
+#search-clear:hover{background:var(--subtle);color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center}
+.chip{
+  min-height:36px;
+  padding:.4rem .8rem;
+  border-radius:999px;
+  border:1px solid var(--border);
+  background:var(--surface);
+  color:var(--muted);
+  font:500 .8125rem/1 var(--font-sans);
+  cursor:pointer;
+  transition:border-color .15s,background .15s,color .15s;
+}
+.chip:hover{border-color:var(--border-strong);color:var(--ink)}
+.chip.is-active{
+  border-color:var(--accent-bd);
+  background:var(--accent-soft);
+  color:var(--accent);
+  font-weight:600;
+}
+.chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.alerts{display:flex;flex-direction:column;gap:.65rem;margin-bottom:1.5rem}
+.banner{
+  display:flex;
+  align-items:flex-start;
+  gap:.65rem;
+  padding:.8rem 1rem;
+  border-radius:12px;
+  border:1px solid var(--warn-bd);
+  background:var(--warn-bg);
+  color:var(--warn-fg);
+  font-size:.9rem;
+  line-height:1.45;
+}
+.banner .ico{margin-top:.15rem}
+.section{margin-bottom:2.25rem}
+.section[hidden]{display:none}
+.section-head{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:.75rem 1.25rem;
+  flex-wrap:wrap;
+  margin-bottom:.9rem;
+}
+.section-title{display:flex;align-items:center;gap:.55rem}
+h2{
+  margin:0;
+  font-size:.8125rem;
+  font-weight:700;
+  letter-spacing:.06em;
+  text-transform:uppercase;
+  color:var(--muted);
+}
+.section-count{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-width:1.45rem;
+  height:1.35rem;
+  padding:0 .42rem;
+  border-radius:999px;
+  background:var(--subtle);
+  color:var(--muted);
+  font:600 .75rem/1 var(--font-sans);
+}
+.about{margin:0;color:var(--muted);font-size:.8125rem}
+.grid{
+  list-style:none;
+  margin:0;
+  padding:0;
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,19.5rem),1fr));
+  gap:.875rem;
+}
+.grid-mcp{
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,24rem),1fr));
+}
+.card{
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  gap:.85rem;
+  padding:1.05rem 1.15rem;
+  border-radius:var(--radius);
+  border:1px solid var(--border);
+  background:var(--surface);
+  box-shadow:var(--shadow);
+  transition:border-color .16s,box-shadow .16s,transform .16s,background .16s;
+}
+.card[hidden]{display:none}
+.card-dash:hover{
+  border-color:var(--border-strong);
+  background:var(--surface-hover);
+  box-shadow:var(--shadow-hover);
+  transform:translateY(-1px);
+}
+.card-dash:has(.card-link:focus-visible){
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+.card-link{
+  display:flex;
+  flex-direction:column;
+  gap:.25rem;
+  color:inherit;
+  text-decoration:none;
+}
+.card-link::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  border-radius:var(--radius);
+}
+.card-link:focus-visible{outline:none}
+.card-top{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:.65rem;
+}
+.name{
+  font-size:1.03125rem;
+  font-weight:600;
+  line-height:1.3;
+  letter-spacing:-.01em;
+  overflow-wrap:anywhere;
+}
+.arrow{
+  color:var(--muted);
+  opacity:.65;
+  margin-top:.15rem;
+  transition:transform .16s,color .16s,opacity .16s;
+}
+.card-dash:hover .arrow{
+  color:var(--accent);
+  opacity:1;
+  transform:translate(2px,-2px);
+}
+.sub{
+  font:400 .8125rem/1.35 var(--font-mono);
+  color:var(--muted);
+  overflow-wrap:anywhere;
+}
+.card-meta{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:.5rem;
+  padding-top:.65rem;
+  border-top:1px solid var(--border);
+}
+.badges{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem;min-width:0}
+.badge{
+  display:inline-flex;
+  align-items:center;
+  padding:.17rem .46rem;
+  border-radius:999px;
+  border:1px solid var(--border);
+  background:var(--subtle);
+  color:var(--muted);
+  font:600 .71rem/1.2 var(--font-sans);
+  letter-spacing:.01em;
+}
+.badge-mcp{background:var(--mcp-bg);color:var(--mcp-fg);border-color:var(--mcp-bd)}
+.badge-llm[data-llm="claude"]{background:var(--claude-bg);color:var(--claude-fg);border-color:var(--claude-bd)}
+.badge-llm[data-llm="gemini"]{background:var(--gemini-bg);color:var(--gemini-fg);border-color:var(--gemini-bd)}
+.badge-llm[data-llm="meta-muse"]{background:var(--muse-bg);color:var(--muse-fg);border-color:var(--muse-bd)}
+.copy-btn{
+  position:relative;
+  z-index:2;
+  display:inline-flex;
+  align-items:center;
+  gap:.35rem;
+  min-height:32px;
+  padding:.3rem .62rem;
+  border-radius:8px;
+  border:1px solid var(--border);
+  background:var(--bg);
+  color:var(--muted);
+  font:500 .75rem/1 var(--font-sans);
+  cursor:pointer;
+  flex:none;
+  transition:border-color .15s,background .15s,color .15s;
+}
+.copy-btn:hover{border-color:var(--border-strong);background:var(--subtle);color:var(--ink)}
+.copy-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.copy-btn .ico{width:.85rem;height:.85rem}
+.copy-btn .ico-check{display:none}
+.copy-btn.is-copied{
+  border-color:var(--ok-bd);
+  background:var(--ok-bg);
+  color:var(--ok-fg);
+}
+.copy-btn.is-copied .ico-copy{display:none}
+.copy-btn.is-copied .ico-check{display:inline-block}
+.endpoint{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:.6rem;
+  padding:.45rem .5rem .45rem .75rem;
+  border-radius:10px;
+  border:1px solid var(--border);
+  background:var(--bg);
+}
+.address{
+  font:400 .8125rem/1.4 var(--font-mono);
+  color:var(--ink);
+  overflow-wrap:anywhere;
+  user-select:all;
+  -webkit-user-select:all;
+}
+.quiet{margin:0;color:var(--muted);font-size:.8125rem}
+.empty{
+  padding:2.25rem 1.5rem;
+  border-radius:var(--radius);
+  border:1px dashed var(--border-strong);
+  background:var(--surface);
+  text-align:center;
+  color:var(--muted);
+}
+.empty[hidden]{display:none}
+.empty p{margin:0 0 1rem}
+.btn-primary{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:.45rem;
+  min-height:40px;
+  padding:.55rem 1.05rem;
+  border-radius:10px;
+  border:1px solid transparent;
+  background:var(--btn-bg);
+  color:#fff;
+  font:600 .875rem/1 var(--font-sans);
+  text-decoration:none;
+  cursor:pointer;
+  transition:background .15s;
+}
+.btn-primary:hover{background:var(--btn-hover)}
+.btn-primary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.error-card{
+  max-width:34rem;
+  margin:2.5rem auto;
+  padding:1.75rem;
+  border-radius:16px;
+  border:1px solid var(--err-bd);
+  background:var(--surface);
+  box-shadow:var(--shadow);
+}
+.error-head{
+  display:flex;
+  align-items:center;
+  gap:.65rem;
+  color:var(--err-fg);
+  font-weight:700;
+  font-size:1.05rem;
+  margin:0 0 .6rem;
+}
+.error-card p{margin:0 0 1.25rem;color:var(--muted);line-height:1.5}
+footer{
+  margin-top:auto;
+  padding-top:1.5rem;
+  border-top:1px solid var(--border);
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:.5rem 1rem;
+  color:var(--muted);
+  font-size:.8125rem;
+}
+.build{font-family:var(--font-mono);font-size:.75rem}
+@media(pointer:coarse){
+  .kbd{display:none}
+  .chip{min-height:40px;padding:.5rem .9rem}
+  .copy-btn{min-height:38px;padding:.4rem .75rem}
+}
+@media print{
+  footer,.toolbar,.refresh,.copy-btn{display:none}
+  body{background:#fff}
+  .card{box-shadow:none;break-inside:avoid}
+}
 `;
 
-function layout(content, build) {
+function layout(content, build, summary = '', includeScript = true) {
+  const scriptTag = includeScript ? `<script src="/app.js?v=${esc(build)}" defer></script>` : '';
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c0f14" media="(prefers-color-scheme: dark)">
 <title>Index</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
 <style>${CSS}</style>
+${scriptTag}
 </head>
 <body>
-<div class="sheet">
+<div class="shell">
+<header class="topbar">
+  <div class="brand">
+    ${ICONS.brand}
+    <div>
+      <h1>Index</h1>
+      ${summary ? `<p class="summary">${esc(summary)}</p>` : ''}
+    </div>
+  </div>
+  <a class="refresh" href="/">${ICONS.refresh}<span>Refresh</span></a>
+</header>
 <main>
-<h1>Index</h1>
 ${content}
 </main>
-<footer>Build ${esc(build)}</footer>
+<footer>
+  <span class="build">Build ${esc(build)}</span>
+  <span>Live from Cloudflare</span>
+</footer>
 </div>
 </body>
 </html>`;
 }
 
-function groupByLetter(sites) {
-  const groups = new Map();
-  for (const site of sites) {
-    const first = site.name.charAt(0).toUpperCase();
-    const letter = /[A-Z]/.test(first) ? first : '#';
-    if (!groups.has(letter)) groups.set(letter, []);
-    groups.get(letter).push(site);
-  }
-  return groups;
-}
+const llmBadges = (llms) =>
+  llms.map((l) => `<span class="badge badge-llm" data-llm="${esc(slug(l))}">${esc(l)}</span>`).join('');
 
-const llmLine = (label, llms) => {
-  const text = [label, llms.join(', ')].filter(Boolean).join(': ');
-  return text ? `<p class="llms">${esc(text)}</p>` : '';
+const copyButton = (host, name, label) =>
+  `<button type="button" class="copy-btn" data-copy="https://${esc(host)}/mcp" title="Copy https://${esc(host)}/mcp" aria-label="Copy MCP URL for ${esc(name)}">${ICONS.copy}${ICONS.check}<span class="copy-label">${esc(label)}</span></button>`;
+
+const searchTokens = ({ name, sub, host, hasMcp, llms }) =>
+  [name, sub, host, hasMcp ? 'mcp' : '', ...llms].join(' ').toLowerCase();
+
+const dashboardCard = (site) => {
+  const { host, sub, name, hasMcp, llms } = site;
+  const meta = hasMcp
+    ? `<div class="card-meta"><div class="badges"><span class="badge badge-mcp">MCP</span>${llmBadges(llms)}</div>${copyButton(host, name, '/mcp')}</div>`
+    : '';
+  return (
+    `<li class="card card-dash" data-search="${esc(searchTokens(site))}" data-mcp="${hasMcp ? 'true' : 'false'}" data-llms="${esc(llms.map(slug).join('|'))}">` +
+    `<a class="card-link" href="https://${esc(host)}/">` +
+    `<div class="card-top"><span class="name">${esc(name)}</span>${ICONS.arrow}</div>` +
+    `<span class="sub">${esc(sub)}</span>` +
+    `</a>${meta}</li>`
+  );
 };
 
-const mcpEntry = ({ host, name, llms }) =>
-  `<li><span class="name">${esc(name)}</span><span class="lead"></span><span class="address">${esc(host)}/mcp</span>${llmLine('', llms)}</li>`;
+const mcpCard = (site, llmsComplete) => {
+  const { host, name, llms } = site;
+  const activity = llms.length
+    ? `<div class="badges">${llmBadges(llms)}</div>`
+    : llmsComplete
+      ? `<p class="quiet">No AI activity in the last ${LLM_DAYS} days</p>`
+      : '';
+  return (
+    `<li class="card card-mcp" data-search="${esc(searchTokens(site))}" data-mcp="true" data-llms="${esc(llms.map(slug).join('|'))}">` +
+    `<div class="card-top"><span class="name">${esc(name)}</span><span class="badge badge-mcp">MCP only</span></div>` +
+    `<div class="endpoint"><code class="address">${esc(host)}/mcp</code>${copyButton(host, name, 'Copy')}</div>` +
+    `${activity}</li>`
+  );
+};
 
-const entry = ({ host, sub, name, hasMcp, llms }) =>
-  `<li><a href="https://${esc(host)}/"><span class="name">${esc(name)}</span><span class="lead"></span><span class="sub">${esc(sub)}</span></a>${hasMcp ? llmLine('MCP', llms) : ''}</li>`;
+function renderToolbar(sites) {
+  const anyMcp = sites.some((s) => s.hasMcp);
+  const activeLlms = [...new Set(sites.flatMap((s) => (s.hasMcp ? s.llms : [])))].sort();
+  const chips = [
+    '<button type="button" class="chip is-active" data-filter="all" aria-pressed="true">All</button>',
+    ...(anyMcp ? ['<button type="button" class="chip" data-filter="mcp" aria-pressed="false">MCP</button>'] : []),
+    ...activeLlms.map(
+      (l) => `<button type="button" class="chip" data-filter="${esc(slug(l))}" aria-pressed="false">${esc(l)}</button>`,
+    ),
+  ];
+  return (
+    `<div class="toolbar" role="search">` +
+    `<div class="search-wrap">${ICONS.search}` +
+    `<input id="search" type="search" placeholder="Filter apps or AI clients…" autocomplete="off" spellcheck="false" aria-label="Filter apps">` +
+    `<kbd class="kbd" aria-hidden="true">/</kbd>` +
+    `<button type="button" id="search-clear" hidden aria-label="Clear search">&times;</button>` +
+    `</div>` +
+    `<div class="chips" role="group" aria-label="Filter by capability">${chips.join('')}</div>` +
+    `</div>`
+  );
+}
 
 export function renderIndex({ sites, namesComplete, llmsComplete }, build) {
-  const nameNote = namesComplete
-    ? ''
-    : '<p class="note">Some app names could not be loaded, so those entries show their subdomain. The list itself is complete.</p>';
-  const llmNote = llmsComplete
-    ? ''
-    : '<p class="note">Cloudflare did not say which AI apps use each MCP, so none are shown.</p>';
-  const note = nameNote + llmNote;
-  if (!sites.length) return layout(`${note}<p>No subdomains yet. New ones appear here once they are in Cloudflare DNS.</p>`, build);
+  const alerts = [];
+  if (!namesComplete) {
+    alerts.push(
+      `<div class="banner" role="status">${ICONS.alert}<span>Some app names could not be loaded, so those entries show their subdomain. The list itself is complete.</span></div>`,
+    );
+  }
+  if (!llmsComplete) {
+    alerts.push(
+      `<div class="banner" role="status">${ICONS.alert}<span>Cloudflare did not say which AI apps use each MCP, so none are shown.</span></div>`,
+    );
+  }
+  const alertBlock = alerts.length ? `<div class="alerts">${alerts.join('')}</div>` : '';
+
+  if (!sites.length) {
+    return layout(
+      `${alertBlock}<div class="empty"><p>No subdomains yet. New ones appear here once they are in Cloudflare DNS.</p></div>`,
+      build,
+      '0 apps',
+      false,
+    );
+  }
+
   const dashboards = sites.filter((s) => !s.mcpOnly);
   const mcp = sites.filter((s) => s.mcpOnly);
-  const letters = [...groupByLetter(dashboards)].map(
-    ([letter, list]) => `<section class="letter"><h3>${letter}</h3><ul>${list.map(entry).join('')}</ul></section>`,
-  );
+  const mcpCount = sites.filter((s) => s.hasMcp).length;
+  const summaryParts = [
+    `${sites.length} ${sites.length === 1 ? 'app' : 'apps'}`,
+    ...(mcpCount ? [`${mcpCount} with MCP`] : []),
+  ];
+
   const legend = dashboards.some((s) => s.hasMcp)
-    ? `<p class="about">MCP marks an app that AI apps can connect to: add /mcp to its address.${llmsComplete ? ` The names after it are the AI apps that used it in the last ${LLM_DAYS} days.` : ''}</p>`
+    ? `<p class="about">Add /mcp to connect an AI app.${llmsComplete ? ` Badges show AI activity in the last ${LLM_DAYS} days.` : ''}</p>`
     : '';
-  const dashboardList = dashboards.length
-    ? `<section><h2>Dashboards</h2>${legend}<div class="index">${letters.join('\n')}</div></section>`
+
+  const dashboardSection = dashboards.length
+    ? `<section class="section" data-section="dashboards">` +
+      `<div class="section-head"><div class="section-title"><h2>Dashboards</h2><span class="section-count">${dashboards.length}</span></div>${legend}</div>` +
+      `<ul class="grid">${dashboards.map(dashboardCard).join('')}</ul></section>`
     : '';
-  const mcpList = mcp.length
-    ? `<section class="mcp"><h2>MCP only</h2><p class="about">No page to open. Use the address to connect an AI app.</p><ul>${mcp.map(mcpEntry).join('')}</ul></section>`
+
+  const mcpSection = mcp.length
+    ? `<section class="section" data-section="mcp">` +
+      `<div class="section-head"><div class="section-title"><h2>MCP only</h2><span class="section-count">${mcp.length}</span></div>` +
+      `<p class="about">No web page to open. Copy the endpoint to connect an AI app.</p></div>` +
+      `<ul class="grid grid-mcp">${mcp.map((s) => mcpCard(s, llmsComplete)).join('')}</ul></section>`
     : '';
-  return layout(note + dashboardList + mcpList, build);
+
+  const noResults =
+    '<div id="no-results" class="empty" hidden><p>No apps match your current filter.</p>' +
+    '<button type="button" id="reset-filters" class="btn-primary">Reset filters</button></div>';
+
+  return layout(
+    alertBlock + renderToolbar(sites) + dashboardSection + mcpSection + noResults,
+    build,
+    summaryParts.join(' · '),
+    true,
+  );
 }
 
 export const renderError = (build) =>
-  layout('<p class="note">Cloudflare did not return the list of subdomains. Your sites are not affected. <a class="retry" href="/">Try again</a></p>', build);
+  layout(
+    `<div class="error-card" role="alert">` +
+      `<div class="error-head">${ICONS.alert}<span>Couldn&rsquo;t load subdomains</span></div>` +
+      `<p>Cloudflare did not return the list of subdomains. Your sites are not affected.</p>` +
+      `<a class="btn-primary" href="/">${ICONS.refresh}<span>Try again</span></a>` +
+      `</div>`,
+    build,
+    '',
+    false,
+  );
