@@ -22,7 +22,7 @@ Nothing is open. New work starts from the owner's request.
 
 - `functions/index.js`: the `/` route.
 - `src/handle.js`: response, headers and the error path.
-- `src/discover.js`: reads DNS and Access apps, filters hostnames, picks names.
+- `src/discover.js`: reads DNS and Access apps, filters hostnames, picks names, detects MCP.
 - `src/llms.js`: which AI apps used each MCP, from Cloudflare's request analytics.
 - `src/page.js`: the HTML and CSS.
 - `scripts/build.mjs`: writes the git-ignored `src/build.generated.js` (footer commit).
@@ -44,6 +44,10 @@ Nothing is open. New work starts from the owner's request.
   and OAuth clients. To add one, extend `LLMS` in `src/llms.js`.
 - It shows use, not configuration: a connected AI app that is idle for 7 days drops off, and a removed one lingers up to 7 days.
   The free plan allows one day per query and keeps about a week, so the query has one field per day.
+- An AI app that sends a generic user agent (such as `python-httpx`) cannot be told apart from a script, so it is not shown.
+- The `POST /mcp` check carries no token or body and is skipped when Access already shows MCP. A site that does not answer
+  within 2.5 seconds, and has no Access app for `/mcp`, is shown without the mark for that page load.
+- If the analytics query fails (5 second limit), the page still lists every app, with a note in place of the AI app names.
 
 ## Rules (do not regress)
 
@@ -55,9 +59,13 @@ Nothing is open. New work starts from the owner's request.
 ## Environment
 
 - Pages project: build `npm run build`, output `public`, production branch `master`, preview deployments off.
-- Production variables: `SITE_HOST`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `MCP_ONLY` (comma-separated subdomains) and the secret `CF_API_TOKEN` (account-owned token
-  "Index page (read-only)": DNS Read and Analytics Read on the zone, Access: Apps and Policies Read on the account, no expiry). Without
-  Analytics Read the page lists every app but shows a note instead of the AI app names.
+- Production variables: `SITE_HOST`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `MCP_ONLY` (comma-separated subdomains) and the secret
+  `CF_API_TOKEN`.
+- The token is account-owned and named "Index page (read-only)", with no expiry. Permissions: DNS Read and Analytics Read on
+  the zone, and Access: Apps and Policies Read on the account.
+- To change its permissions: Manage Account → Account API Tokens (not the profile's API tokens page), then edit the existing
+  policy for the zone. In a new policy, zone permissions such as Zone Analytics only appear after switching "Entire Account"
+  to "Specified Domains". Save the token at the end. Its value does not change, so no secret update or redeploy is needed.
 - The Access app "Index" uses the reusable Nick only policy, One-time PIN and a 1-month session.
 - GitHub CLI is not installed on the laptop. The repo was created through the GitHub API with Git's saved login.
 - To rotate the token: roll it under Manage Account → Account API Tokens, update the Pages secret, then redeploy.
@@ -84,3 +92,6 @@ Nothing is open. New work starts from the owner's request.
 
 - 2026-12-28: built, deployed and protected (phase 1), then split into Dashboards and MCP only. Which apps are MCP-only was
   decided by reading what each one serves: apps with only OAuth, health and `/mcp` routes count as MCP-only.
+- 2026-12-28: MCP marks and AI app names added (`8d72d8d`) after the owner added Analytics Read to the token. Access apps
+  alone were not enough to detect MCP, because one public app has MCP without an Access app on `/mcp`. Before deploying, the
+  `/mcp` check was run against every live app and the analytics query against the real zone.

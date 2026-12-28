@@ -12,6 +12,8 @@ appears by itself: nobody edits a list.
 - Label each entry with its Cloudflare Access app name, else its page title, else its subdomain.
 - Separate apps with a page to open ("Dashboards") from those that only serve MCP ("MCP only"). MCP-only entries show
   their `/mcp` address instead of a link.
+- Mark each dashboard that also has MCP. For every app with MCP, name the AI apps (Claude, Gemini, Meta Muse) that used it
+  in the last 7 days.
 - If Cloudflare cannot be read, say so. Never show an empty or partial list as if it were complete.
 - Only the owner can open it (Cloudflare Access, One-time PIN).
 
@@ -23,6 +25,8 @@ appears by itself: nobody edits a list.
 ## Approved decisions
 
 - 2026-12-28: private behind Access, because the list names private apps.
-- 2026-12-28: discovery uses a read-only Cloudflare API token (DNS on this zone, Access apps on the account), stored
+- 2026-12-28: discovery uses a read-only Cloudflare API token (DNS and analytics on this zone, Access apps on the account), stored
   as an encrypted Pages secret.
 - 2026-12-28: MCP-only apps are named in a Pages variable, because nothing in Cloudflare says whether an app has a page.
+- 2026-12-28: AI apps are shown by recent use in Cloudflare's request analytics, not by a list of configured connections.
+  The apps store their own sign-ins separately, and a hand-kept list would go stale.
