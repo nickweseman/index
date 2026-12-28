@@ -1,7 +1,7 @@
 # AGENTS.md
 
 A private index page that links to every web app on the owner's subdomains and finds new ones by itself. Cloudflare
-Pages with one Pages Function; no framework and no dependencies.
+Pages with Pages Functions; no framework and no dependencies.
 
 ## Status (as of 2026-12-28)
 
@@ -12,10 +12,10 @@ Pages with one Pages Function; no framework and no dependencies.
   single matching dashboard), dynamic filter chips (`All`, `MCP`, active AI apps), color-coded `MCP` / `Claude` /
   `Gemini` / `Meta Muse` badges, one-click Copy `/mcp` URL buttons on every MCP-enabled card, styled warning/error
   callouts, refreshed `public/icon.svg`, and `public/manifest.webmanifest` + `theme-color` tags for iPad Safari.
-- Custom entry names shipped: inline rename/reset on every card backed by Cloudflare KV (`NAMES` binding, key
-  `custom-names`) and `functions/api/names.js` (`PUT`/`DELETE /api/names`, protected by the existing whole-host Access
-  app plus `X-Requested-With: fetch` check). Removed the obsolete `"Add /mcp to connect an AI app."` note from the
-  Dashboards header.
+- Custom entry names shipped and deployed (`d9aa716`): inline rename/reset on every card backed by Cloudflare KV
+  (`NAMES` binding to KV namespace `index-names`, key `custom-names`) and `functions/api/names.js`
+  (`PUT`/`DELETE /api/names`, protected by the existing whole-host Access app plus `X-Requested-With: fetch` check).
+  Removed the obsolete `"Add /mcp to connect an AI app."` note from the Dashboards header.
 - CSP in `src/handle.js` permits `script-src 'self'`, `manifest-src 'self'`, and `connect-src 'self'` (no inline
   scripts); `public/app.js` is cache-busted with `?v=<build>` so deploys never serve stale JS.
 - Tests: 17 pass (`npm test`); `npm run build` succeeds.
@@ -23,16 +23,17 @@ Pages with one Pages Function; no framework and no dependencies.
   inline rename, Enter-to-save, search filtering by renamed title, Reset back to detected name, MCP-only rename, reload
   persistence, and desktop (`1280×900`) / iPad portrait (`768×1024`) layout with open rename forms passed with zero
   console or CSP errors.
+- Verified 2026-12-28 (Cloudflare API): KV namespace `index-names` created, bound as `NAMES` on production (all 5
+  existing environment variables preserved), and redeploy of `d9aa716` succeeded.
 - Verified 2026-12-28 (live, prior version): signed-out requests return 302 to Access; owner confirmed MCP marks and AI
   app names live.
-- Not verified: live deploy with `NAMES` KV namespace bound, light mode in a real browser, Edge on Windows, iPad Safari,
-  and a new subdomain appearing on the live site (unit test only).
+- Not verified: live inline rename/reset in Edge on Windows and iPad Safari (including cross-device sync and light/dark
+  mode), and a new subdomain appearing on the live site (unit test only).
 
 ## Where work picks up next
 
-Bind the `NAMES` KV namespace to the Pages project in Cloudflare (and redeploy), then verify the deployed UI and inline
-renaming live in Edge on Windows and iPad Safari (light and dark mode), checking cross-device sync, search, filter chips,
-and Copy `/mcp` buttons.
+Verify the deployed UI and inline renaming live in Edge on Windows and iPad Safari (light and dark mode), checking
+rename, reset, cross-device sync, search, filter chips, and Copy `/mcp` buttons. Address any tweaks the owner requests.
 
 ## Layout
 
@@ -123,6 +124,8 @@ and Copy `/mcp` buttons.
   verification in built-in Chromium webview caught and fixed three issues before push: dark-mode `.btn-primary` contrast
   (`#fff` on `#2563eb` instead of `#60a5fa`), compact `.card-meta` row with `/mcp` copy button on 4-badge cards, and
   shorter search placeholder to avoid clipping at `768px`.
-- 2026-12-28: custom entry names via Cloudflare KV (`NAMES` binding) and inline rename/reset UI on every card; removed
-  obsolete `"Add /mcp to connect an AI app."` subtitle. Files changed: `src/names.js`, `functions/api/names.js`,
-  `src/discover.js`, `src/handle.js`, `src/page.js`, `public/app.js`, `tests/index.test.js`, `SPEC.md`, `AGENTS.md`.
+- 2026-12-28: custom entry names (`d9aa716`) via Cloudflare KV (`NAMES` binding to `index-names`) and inline
+  rename/reset UI on every card; removed obsolete `"Add /mcp to connect an AI app."` subtitle. Created KV namespace,
+  bound `NAMES` to Pages production via Cloudflare API, and redeployed successfully. Files changed: `src/names.js`,
+  `functions/api/names.js`, `src/discover.js`, `src/handle.js`, `src/page.js`, `public/app.js`, `tests/index.test.js`,
+  `SPEC.md`, `AGENTS.md`.
