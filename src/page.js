@@ -10,7 +10,12 @@ h1{font-size:clamp(2.25rem,6vw,3.25rem);font-weight:400;line-height:1.1;letter-s
 ul{list-style:none;margin:0;padding:0}
 .index{columns:2 22rem;column-gap:4rem}
 .letter{break-inside:avoid;display:grid;grid-template-columns:2rem 1fr;padding-bottom:.75rem}
-h2{margin:0;padding-top:.55rem;font-size:1.1875rem;line-height:1.4;font-weight:700;color:var(--mark)}
+h2{margin:0 0 1rem;padding-bottom:.35rem;border-bottom:1px solid var(--rule);font-size:1.5rem;font-weight:400;line-height:1.25}
+.about{margin:0 0 .75rem;color:var(--soft);font-size:1rem}
+.mcp{margin-top:2.25rem}
+.mcp li{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .5rem;padding:.55rem 0}
+.address{font:.9375rem/1.4 Consolas,ui-monospace,Menlo,monospace;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
+h3{margin:0;padding-top:.55rem;font-size:1.1875rem;line-height:1.4;font-weight:700;color:var(--mark)}
 a{display:flex;align-items:baseline;gap:.5rem;min-height:44px;padding:.55rem 0;color:inherit;text-decoration:none}
 .name{overflow-wrap:anywhere}
 .lead{flex:1;min-width:1rem;border-bottom:2px dotted var(--rule)}
@@ -58,6 +63,9 @@ function groupByLetter(sites) {
   return groups;
 }
 
+const mcpEntry = ({ host, name }) =>
+  `<li><span class="name">${esc(name)}</span><span class="lead"></span><span class="address">${esc(host)}/mcp</span></li>`;
+
 const entry = ({ host, sub, name }) =>
   `<li><a href="https://${esc(host)}/"><span class="name">${esc(name)}</span><span class="lead"></span><span class="sub">${esc(sub)}</span></a></li>`;
 
@@ -66,10 +74,18 @@ export function renderIndex({ sites, namesComplete }, build) {
     ? ''
     : '<p class="note">Some app names could not be loaded, so those entries show their subdomain. The list itself is complete.</p>';
   if (!sites.length) return layout(`${note}<p>No subdomains yet. New ones appear here once they are in Cloudflare DNS.</p>`, build);
-  const sections = [...groupByLetter(sites)].map(
-    ([letter, list]) => `<section class="letter"><h2>${letter}</h2><ul>${list.map(entry).join('')}</ul></section>`,
+  const dashboards = sites.filter((s) => !s.mcpOnly);
+  const mcp = sites.filter((s) => s.mcpOnly);
+  const letters = [...groupByLetter(dashboards)].map(
+    ([letter, list]) => `<section class="letter"><h3>${letter}</h3><ul>${list.map(entry).join('')}</ul></section>`,
   );
-  return layout(`${note}<div class="index">${sections.join('\n')}</div>`, build);
+  const dashboardList = dashboards.length
+    ? `<section><h2>Dashboards</h2><div class="index">${letters.join('\n')}</div></section>`
+    : '';
+  const mcpList = mcp.length
+    ? `<section class="mcp"><h2>MCP only</h2><p class="about">No page to open. Use the address to connect an AI app.</p><ul>${mcp.map(mcpEntry).join('')}</ul></section>`
+    : '';
+  return layout(note + dashboardList + mcpList, build);
 }
 
 export const renderError = (build) =>

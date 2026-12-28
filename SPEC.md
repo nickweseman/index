@@ -10,6 +10,8 @@ appears by itself: nobody edits a list.
 - List every proxied A, AAAA or CNAME hostname under the zone, except the apex, `www` and the index itself.
 - Read the list live on each page load, with no dependency on the owner's PC.
 - Label each entry with its Cloudflare Access app name, else its page title, else its subdomain.
+- Separate apps with a page to open ("Dashboards") from those that only serve MCP ("MCP only"). MCP-only entries show
+  their `/mcp` address instead of a link.
 - If Cloudflare cannot be read, say so. Never show an empty or partial list as if it were complete.
 - Only the owner can open it (Cloudflare Access, One-time PIN).
 
@@ -23,3 +25,4 @@ appears by itself: nobody edits a list.
 - 2026-12-28: private behind Access, because the list names private apps.
 - 2026-12-28: discovery uses a read-only Cloudflare API token (DNS on this zone, Access apps on the account), stored
   as an encrypted Pages secret.
+- 2026-12-28: MCP-only apps are named in a Pages variable, because nothing in Cloudflare says whether an app has a page.

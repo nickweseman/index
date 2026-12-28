@@ -48,6 +48,11 @@ export function tidyName(name) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** Subdomains that serve only /mcp. Cloudflare cannot tell us this, so it is a setting: "one, two". */
+export function parseMcpOnly(setting = '') {
+  return new Set(setting.toLowerCase().split(',').map((s) => s.trim()).filter(Boolean));
+}
+
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
 
 export function titleFromHtml(html) {
@@ -77,12 +82,13 @@ export async function discover(env, fetchFn) {
   const records = await listAll(`/zones/${env.CF_ZONE_ID}/dns_records`, env.CF_API_TOKEN, fetchFn);
   const access = await accessLookup;
   const zone = env.SITE_HOST.slice(env.SITE_HOST.indexOf('.') + 1);
+  const mcpOnly = parseMcpOnly(env.MCP_ONLY);
 
   const sites = await Promise.all(
     hostsFromDns(records, env.SITE_HOST).map(async (host) => {
       const sub = host.slice(0, -zone.length - 1);
       const name = access.names.get(host) || (await fetchTitle(host, fetchFn)) || sub;
-      return { host, sub, name: tidyName(name) };
+      return { host, sub, name: tidyName(name), mcpOnly: mcpOnly.has(sub) };
     }),
   );
   sites.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
