@@ -5,15 +5,20 @@ Pages with one Pages Function; no framework and no dependencies.
 
 ## Status (as of 2026-12-28)
 
-- Phase 1 is done and live (`5fe5a7f`, `f86f67c`). The Dashboards / MCP only split (`7f24831`) and MCP marks with 7-day
-  AI app names (`8d72d8d`) are live.
-- UI redesign shipped: modern launchpad card grid, instant search (`/` shortcut) and capability/AI-client
-  filter chips, color-coded `MCP` and AI client badges, one-click Copy `/mcp` URL buttons on all MCP-enabled apps,
-  styled warning/error callouts, refreshed `icon.svg`, and web manifest (`public/app.js`, `public/manifest.webmanifest`).
+- Phase 1 (`5fe5a7f`, `f86f67c`), Dashboards / MCP only split (`7f24831`), and MCP marks with 7-day AI app names
+  (`8d72d8d`) are live.
+- UI redesign shipped (`e5210f1`): modern launchpad card grid, neutral slate light/dark palette (`prefers-color-scheme`),
+  top bar with live app/MCP counts and Refresh button, instant search (`/` to focus, `Esc` to clear, `Enter` opens a
+  single matching dashboard), dynamic filter chips (`All`, `MCP`, active AI apps), color-coded `MCP` / `Claude` /
+  `Gemini` / `Meta Muse` badges, one-click Copy `/mcp` URL buttons on every MCP-enabled card, styled warning/error
+  callouts, refreshed `public/icon.svg`, and `public/manifest.webmanifest` + `theme-color` tags for iPad Safari.
+- CSP updated in `src/handle.js` to permit `script-src 'self'` and `manifest-src 'self'` (no inline scripts); `public/app.js`
+  is cache-busted with `?v=<build>` so deploys never serve stale JS.
 - Tests: 14 pass (`npm test`); `npm run build` succeeds.
-- Verified 2026-12-28 (local preview with fake `example.com` data in built-in Chromium webview): desktop (1280×900) and
-  iPad portrait (768×1024) layouts, search, filter chips, Copy `/mcp` feedback, degraded warning banners, and 502 error
-  card passed with zero console or CSP errors (rendered in dark mode; light-mode tokens reviewed in CSS only).
+- Verified 2026-12-28 (local preview with fake `example.com` data in built-in Chromium webview): desktop (`1280×900`) and
+  iPad portrait (`768×1024`) layouts, search, filter chips, empty-state reset, Copy `/mcp` feedback, degraded warning
+  banners, and 502 error card passed with zero console or CSP errors (rendered in dark mode; light-mode tokens reviewed
+  in CSS only).
 - Verified 2026-12-28 (live, prior version): signed-out requests return 302 to Access; owner confirmed MCP marks and AI
   app names live.
 - Not verified: live deploy of the UI redesign, light mode in a real browser, Edge on Windows, iPad Safari, and a new
@@ -21,7 +26,8 @@ Pages with one Pages Function; no framework and no dependencies.
 
 ## Where work picks up next
 
-Verify the deployed UI redesign live in Edge on Windows and iPad Safari (light and dark mode).
+Verify the deployed UI redesign live in Edge on Windows and iPad Safari (light and dark mode), checking search, filter
+chips, Copy `/mcp` buttons, and layout. Address any visual tweaks the owner requests.
 
 ## Layout
 
@@ -101,3 +107,9 @@ Verify the deployed UI redesign live in Edge on Windows and iPad Safari (light a
 - 2026-12-28: MCP marks and AI app names added (`8d72d8d`) after the owner added Analytics Read to the token. Access apps
   alone were not enough to detect MCP, because one public app has MCP without an Access app on `/mcp`. Before deploying, the
   `/mcp` check was run against every live app and the analytics query against the real zone.
+- 2026-12-28: UI redesign (`e5210f1`). Owner chose the modern launchpad visual direction with full interactivity (card
+  grid, search/filter chips, one-click Copy `/mcp`, badges, iPad polish). Files changed: `src/page.js`, `src/handle.js`,
+  `public/app.js`, `public/icon.svg`, `public/manifest.webmanifest`, `tests/index.test.js`, `AGENTS.md`. Visual
+  verification in built-in Chromium webview caught and fixed three issues before push: dark-mode `.btn-primary` contrast
+  (`#fff` on `#2563eb` instead of `#60a5fa`), compact `.card-meta` row with `/mcp` copy button on 4-badge cards, and
+  shorter search placeholder to avoid clipping at `768px`.
