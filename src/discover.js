@@ -1,5 +1,7 @@
+import { llmsByHost } from './llms.js';
+
 const API = 'https://api.cloudflare.com/client/v4';
-const TITLE_TIMEOUT_MS = 2500;
+const SITE_TIMEOUT_MS = 2500;
 
 async function listAll(path, token, fetchFn) {
   const items = [];
@@ -28,17 +30,25 @@ export function hostsFromDns(records, siteHost) {
   return [...new Set(hosts)];
 }
 
+const accessUris = (app) =>
+  (app.destinations?.length ? app.destinations.map((d) => d.uri) : [app.domain]).filter(Boolean).map((u) => u.toLowerCase());
+
 /** Host -> Access app name, only for apps that cover the whole host (not /mcp and similar paths). */
 export function namesFromAccess(apps) {
   const names = new Map();
   for (const app of apps) {
-    const uris = app.destinations?.length ? app.destinations.map((d) => d.uri) : [app.domain];
-    for (const uri of uris) {
-      const host = uri?.toLowerCase().replace(/\/\*?$/, '');
+    for (const uri of accessUris(app)) {
+      const host = uri.replace(/\/\*?$/, '');
       if (host && !host.includes('/')) names.set(host, app.name);
     }
   }
   return names;
+}
+
+/** Hosts with an Access app on their /mcp path. */
+export function mcpHostsFromAccess(apps) {
+  const uris = apps.flatMap(accessUris);
+  return new Set(uris.filter((u) => /^[^/]+\/mcp(\/?\*?)$/.test(u)).map((u) => u.slice(0, u.indexOf('/'))));
 }
 
 /** "my-app" -> "My app". Names that already contain a capital are left as they are. */
@@ -64,7 +74,7 @@ async function fetchTitle(host, fetchFn) {
   try {
     const res = await fetchFn(`https://${host}/`, {
       redirect: 'manual',
-      signal: AbortSignal.timeout(TITLE_TIMEOUT_MS),
+      signal: AbortSignal.timeout(SITE_TIMEOUT_MS),
     });
     if (res.status !== 200 || !res.headers.get('content-type')?.includes('text/html')) return '';
     return titleFromHtml(await res.text());
@@ -73,24 +83,49 @@ async function fetchTitle(host, fetchFn) {
   }
 }
 
-/** DNS decides what is listed. Access names and page titles only make the labels nicer. */
+/** An MCP server refuses a request without a token with a 401 Bearer challenge. Other sites do not. */
+async function answersAsMcp(host, fetchFn) {
+  try {
+    const res = await fetchFn(`https://${host}/mcp`, {
+      method: 'POST',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(SITE_TIMEOUT_MS),
+    });
+    return res.status === 401 && /^bearer\b/i.test(res.headers.get('www-authenticate') ?? '');
+  } catch {
+    return false;
+  }
+}
+
+/** DNS decides what is listed. Access apps, page titles and the MCP check only add labels. */
 export async function discover(env, fetchFn) {
   const accessLookup = listAll(`/accounts/${env.CF_ACCOUNT_ID}/access/apps`, env.CF_API_TOKEN, fetchFn).then(
-    (apps) => ({ names: namesFromAccess(apps), ok: true }),
-    () => ({ names: new Map(), ok: false }),
+    (apps) => ({ names: namesFromAccess(apps), mcp: mcpHostsFromAccess(apps), ok: true }),
+    () => ({ names: new Map(), mcp: new Set(), ok: false }),
+  );
+  const llmLookup = llmsByHost(env, fetchFn).then(
+    (hosts) => ({ hosts, ok: true }),
+    (err) => {
+      console.error('AI app lookup failed:', err.message);
+      return { hosts: new Map(), ok: false };
+    },
   );
   const records = await listAll(`/zones/${env.CF_ZONE_ID}/dns_records`, env.CF_API_TOKEN, fetchFn);
   const access = await accessLookup;
+  const llms = await llmLookup;
   const zone = env.SITE_HOST.slice(env.SITE_HOST.indexOf('.') + 1);
   const mcpOnly = parseMcpOnly(env.MCP_ONLY);
 
   const sites = await Promise.all(
     hostsFromDns(records, env.SITE_HOST).map(async (host) => {
       const sub = host.slice(0, -zone.length - 1);
-      const name = access.names.get(host) || (await fetchTitle(host, fetchFn)) || sub;
-      return { host, sub, name: tidyName(name), mcpOnly: mcpOnly.has(sub) };
+      const [name, hasMcp] = await Promise.all([
+        access.names.get(host) || fetchTitle(host, fetchFn),
+        mcpOnly.has(sub) || access.mcp.has(host) || answersAsMcp(host, fetchFn),
+      ]);
+      return { host, sub, name: tidyName(name || sub), mcpOnly: mcpOnly.has(sub), hasMcp, llms: llms.hosts.get(host) ?? [] };
     }),
   );
   sites.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
-  return { sites, namesComplete: access.ok };
+  return { sites, namesComplete: access.ok, llmsComplete: llms.ok };
 }

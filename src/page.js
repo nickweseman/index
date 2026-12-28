@@ -1,3 +1,5 @@
+import { LLM_DAYS } from './llms.js';
+
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const CSS = `
@@ -18,6 +20,8 @@ h2{margin:0 0 1rem;padding-bottom:.35rem;border-bottom:1px solid var(--rule);fon
 h3{margin:0;padding-top:.55rem;font-size:1.1875rem;line-height:1.4;font-weight:700;color:var(--mark)}
 a{display:flex;align-items:baseline;gap:.5rem;min-height:44px;padding:.55rem 0;color:inherit;text-decoration:none}
 .name{overflow-wrap:anywhere}
+.llms{margin:-.5rem 0 .4rem;color:var(--soft);font-size:1rem;pointer-events:none}
+.mcp .llms{flex-basis:100%;margin:0}
 .lead{flex:1;min-width:1rem;border-bottom:2px dotted var(--rule)}
 .sub{flex:none;max-width:60%;color:var(--soft);font-size:1rem;overflow-wrap:anywhere}
 a:hover .name,a:focus-visible .name{text-decoration:underline;text-decoration-color:var(--mark);text-underline-offset:.2em}
@@ -63,24 +67,36 @@ function groupByLetter(sites) {
   return groups;
 }
 
-const mcpEntry = ({ host, name }) =>
-  `<li><span class="name">${esc(name)}</span><span class="lead"></span><span class="address">${esc(host)}/mcp</span></li>`;
+const llmLine = (label, llms) => {
+  const text = [label, llms.join(', ')].filter(Boolean).join(': ');
+  return text ? `<p class="llms">${esc(text)}</p>` : '';
+};
 
-const entry = ({ host, sub, name }) =>
-  `<li><a href="https://${esc(host)}/"><span class="name">${esc(name)}</span><span class="lead"></span><span class="sub">${esc(sub)}</span></a></li>`;
+const mcpEntry = ({ host, name, llms }) =>
+  `<li><span class="name">${esc(name)}</span><span class="lead"></span><span class="address">${esc(host)}/mcp</span>${llmLine('', llms)}</li>`;
 
-export function renderIndex({ sites, namesComplete }, build) {
-  const note = namesComplete
+const entry = ({ host, sub, name, hasMcp, llms }) =>
+  `<li><a href="https://${esc(host)}/"><span class="name">${esc(name)}</span><span class="lead"></span><span class="sub">${esc(sub)}</span></a>${hasMcp ? llmLine('MCP', llms) : ''}</li>`;
+
+export function renderIndex({ sites, namesComplete, llmsComplete }, build) {
+  const nameNote = namesComplete
     ? ''
     : '<p class="note">Some app names could not be loaded, so those entries show their subdomain. The list itself is complete.</p>';
+  const llmNote = llmsComplete
+    ? ''
+    : '<p class="note">Cloudflare did not say which AI apps use each MCP, so none are shown.</p>';
+  const note = nameNote + llmNote;
   if (!sites.length) return layout(`${note}<p>No subdomains yet. New ones appear here once they are in Cloudflare DNS.</p>`, build);
   const dashboards = sites.filter((s) => !s.mcpOnly);
   const mcp = sites.filter((s) => s.mcpOnly);
   const letters = [...groupByLetter(dashboards)].map(
     ([letter, list]) => `<section class="letter"><h3>${letter}</h3><ul>${list.map(entry).join('')}</ul></section>`,
   );
+  const legend = dashboards.some((s) => s.hasMcp)
+    ? `<p class="about">MCP marks an app that AI apps can connect to: add /mcp to its address.${llmsComplete ? ` The names after it are the AI apps that used it in the last ${LLM_DAYS} days.` : ''}</p>`
+    : '';
   const dashboardList = dashboards.length
-    ? `<section><h2>Dashboards</h2><div class="index">${letters.join('\n')}</div></section>`
+    ? `<section><h2>Dashboards</h2>${legend}<div class="index">${letters.join('\n')}</div></section>`
     : '';
   const mcpList = mcp.length
     ? `<section class="mcp"><h2>MCP only</h2><p class="about">No page to open. Use the address to connect an AI app.</p><ul>${mcp.map(mcpEntry).join('')}</ul></section>`

@@ -1,22 +1,32 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hostsFromDns, namesFromAccess, tidyName, titleFromHtml } from '../src/discover.js';
+import { hostsFromDns, mcpHostsFromAccess, namesFromAccess, tidyName, titleFromHtml } from '../src/discover.js';
 import { handle } from '../src/handle.js';
 
 const env = { CF_API_TOKEN: 't0ken', CF_ACCOUNT_ID: 'acct', CF_ZONE_ID: 'zone', SITE_HOST: 'index.example.com' };
 const rec = (name, extra) => ({ type: 'CNAME', name, proxied: true, ...extra });
 const json = (result, total_pages = 1) => Response.json({ success: true, result, result_info: { total_pages } });
 
-function fakeFetch({ dns = [[]], access = [[]], pages = {} }) {
+function fakeFetch({ dns = [[]], access = [[]], pages = {}, mcp = {}, llms = [] }) {
   return async (url, init) => {
     const u = new URL(url);
     if (u.host === 'api.cloudflare.com') {
       assert.equal(init.headers.Authorization, 'Bearer t0ken');
+      if (u.pathname.endsWith('/graphql')) {
+        if (llms === 'fail') return Response.json({ data: null, errors: [{ message: 'not authorized' }] });
+        const rows = llms.map(([host, userAgent]) => ({ dimensions: { clientRequestHTTPHost: host, userAgent } }));
+        return Response.json({ data: { viewer: { zones: [{ d0: rows.slice(0, 1), d1: rows.slice(1) }] } }, errors: null });
+      }
       const set = u.pathname.endsWith('/dns_records') ? dns : access;
       if (set === 'fail') return new Response('no', { status: 403 });
       return json(set[Number(u.searchParams.get('page')) - 1], set.length);
     }
     assert.equal(init.headers, undefined, 'the token must never go to a listed site');
+    if (u.pathname === '/mcp') {
+      assert.equal(init.method, 'POST');
+      if (!(u.host in mcp)) throw new Error('unreachable');
+      return mcp[u.host];
+    }
     if (!(u.host in pages)) throw new Error('unreachable');
     return new Response(pages[u.host], { headers: { 'content-type': 'text/html' } });
   };
@@ -97,4 +107,53 @@ test('MCP-only apps get their own section and address, not a link', async () => 
 test('with no MCP-only setting everything is a dashboard', async () => {
   const html = await (await handle(env, fakeFetch({ dns: [[rec('one.example.com')]] }), 'b')).text();
   assert.doesNotMatch(html, /MCP only/);
+});
+
+test('MCP hosts come from Access apps on the /mcp path', () => {
+  const hosts = mcpHostsFromAccess([
+    { name: 'One MCP', destinations: [{ uri: 'one.example.com/mcp' }, { uri: 'one.example.com/oauth/token' }] },
+    { name: 'Two', domain: 'two.example.com' },
+    { name: 'Three', domain: 'three.example.com/mcp-docs' },
+    { name: 'No host' },
+  ]);
+  assert.deepEqual([...hosts], ['one.example.com']);
+});
+
+test('dashboards with MCP are marked, from Access or from a Bearer challenge', async () => {
+  const challenge = (status, value) => new Response('', { status, headers: { 'www-authenticate': value } });
+  const fetchFn = fakeFetch({
+    dns: [['access', 'bearer', 'login', 'plain', 'down'].map((s) => rec(`${s}.example.com`))],
+    access: [[{ name: 'x', destinations: [{ uri: 'access.example.com/mcp' }] }]],
+    mcp: {
+      'bearer.example.com': challenge(401, 'Bearer resource_metadata="https://bearer.example.com/x"'),
+      'login.example.com': challenge(302, 'Cloudflare-Access resource_metadata="https://login.example.com/x"'),
+      'plain.example.com': new Response('<title>Plain</title>'),
+    },
+  });
+  const html = await (await handle(env, fetchFn, 'b')).text();
+  const marked = [...html.matchAll(/class="name">([^<]*)<(?:(?!<\/li>).)*class="llms">MCP</g)].map((m) => m[1]);
+  assert.deepEqual(marked, ['Access', 'Bearer']);
+  assert.equal([...html.matchAll(/<li>/g)].length, 5);
+});
+
+test('AI apps are listed per app, once each, and only where there is MCP', async () => {
+  const fetchFn = fakeFetch({
+    dns: [[rec('one.example.com'), rec('two.example.com'), rec('plain.example.com')]],
+    access: [[{ name: 'x', destinations: [{ uri: 'one.example.com/mcp' }] }]],
+    llms: [
+      ['one.example.com', 'Muse/1.0'], ['one.example.com', 'Google'], ['one.example.com', 'Claude-User'],
+      ['one.example.com', 'claude-code/2.0'], ['one.example.com', 'curl/8.0'], ['two.example.com', 'Google'],
+      ['plain.example.com', 'Google'],
+    ],
+  });
+  const html = await (await handle({ ...env, MCP_ONLY: 'two' }, fetchFn, 'b')).text();
+  assert.deepEqual([...html.matchAll(/class="llms">([^<]*)/g)].map((m) => m[1]), ['MCP: Claude, Gemini, Meta Muse', 'Gemini']);
+});
+
+test('analytics failure keeps the list and says AI apps are missing', async () => {
+  const res = await handle(env, fakeFetch({ dns: [[rec('one.example.com')]], llms: 'fail' }), 'b');
+  const html = await res.text();
+  assert.equal(res.status, 200);
+  assert.match(html, /did not say which AI apps/);
+  assert.match(html, />One</);
 });
