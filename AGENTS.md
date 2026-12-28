@@ -6,19 +6,17 @@ Pages with one Pages Function; no framework and no dependencies.
 ## Status (as of 2026-12-28)
 
 - Phase 1 is done and live (`5fe5a7f`, `f86f67c`). The Dashboards / MCP only split followed (`7f24831`).
-- Added 2026-12-28: each app with MCP is marked, with the AI apps (Claude, Gemini, Meta Muse) that used it in the
+- Done and live (`8d72d8d`): each app with MCP is marked, with the AI apps (Claude, Gemini, Meta Muse) that used it in the
   last 7 days.
 - Tests: 13 pass (`npm test`).
 - Verified 2026-12-28: signed-out requests to the custom domain and the `pages.dev` host return 302 to Access, also after
   the split was deployed. The owner signed in and saw all 14 apps, on the version before the split.
-- Verified 2026-12-28 for the MCP marks: the `/mcp` check against every live app, and the analytics query against the real
-  zone, both run from the agent's session rather than the deployed page. Layout checked with invented entries in Chromium.
-- Not verified: the MCP marks on the live site. Also, the owner has not confirmed how the split looks live (it was previewed with invented entries in the
-  agent's Chromium browser). Also untested: iPad Safari, and a new subdomain appearing on the live site (unit test only).
+- Verified 2026-12-28: the owner checked the live page with the MCP marks and AI app names and said it looks right.
+- Not verified: iPad Safari, and a new subdomain appearing on the live site (unit test only).
 
 ## Where work picks up next
 
-The owner checks the MCP marks and AI app names on the live page. Nothing else is open.
+Nothing is open. New work starts from the owner's request.
 
 ## Layout
 
