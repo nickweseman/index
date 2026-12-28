@@ -5,15 +5,16 @@ Pages with one Pages Function; no framework and no dependencies.
 
 ## Status (as of 2026-12-28)
 
-- Phase 1 is done and live (`5fe5a7f`, `f86f67c`). Tests: 9 pass (`npm test`).
-- Verified 2026-12-28: signed-out requests to the custom domain, the `pages.dev` host and a deployment address all
-  return 302 to Access. The owner signed in and saw all 14 apps listed.
-- 2026-12-28: the list is split into Dashboards and MCP only. The owner has not checked this version yet.
-- Not verified: iPad Safari, and a new subdomain appearing on the live site (covered by a unit test only).
+- Phase 1 is done and live (`5fe5a7f`, `f86f67c`). The Dashboards / MCP only split followed (`7f24831`).
+- Tests: 9 pass (`npm test`).
+- Verified 2026-12-28: signed-out requests to the custom domain and the `pages.dev` host return 302 to Access, also after
+  the split was deployed. The owner signed in and saw all 14 apps, on the version before the split.
+- Not verified: the owner has not confirmed how the split looks live (it was previewed with invented entries in the
+  agent's Chromium browser). Also untested: iPad Safari, and a new subdomain appearing on the live site (unit test only).
 
 ## Where work picks up next
 
-Nothing is planned. New work starts from the owner's request.
+Nothing is open. New work starts from the owner's request.
 
 ## Layout
 
@@ -44,13 +45,29 @@ Nothing is planned. New work starts from the owner's request.
 - Pages project: build `npm run build`, output `public`, production branch `master`, preview deployments off.
 - Production variables: `SITE_HOST`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `MCP_ONLY` (comma-separated subdomains) and the secret `CF_API_TOKEN` (account-owned token
   "Index page (read-only)": DNS Read on the zone, Access: Apps and Policies Read on the account, no expiry).
+- The Access app "Index" uses the reusable Nick only policy, One-time PIN and a 1-month session.
+- GitHub CLI is not installed on the laptop. The repo was created through the GitHub API with Git's saved login.
 - To rotate the token: roll it under Manage Account → Account API Tokens, update the Pages secret, then redeploy.
 - The page reads the DNS API on every load; there is no cache.
 - Do not look up a new hostname before its DNS record exists: the home router caches the "does not exist" answer, and
   the site then looks down at home while public DNS is already right.
 
+## Known issue outside this repo
+
+- 2026-12-28: one listed app does not open from Edge on the owner's iPhone ("can't reach this page" after the PIN). It
+  works in Edge on the PC and in iOS Safari, and the link here is correct.
+- Evidence, from Cloudflare's request analytics: the phone's `/cdn-cgi/access/authorized` request never reached Cloudflare,
+  while its `/sw.js` and `/index.html` requests got a 302 to Access. For another app the same step arrived and worked.
+- Likely cause (inferred): an old service worker for that app intercepts the Access return step and cannot update itself
+  from behind the login. That app's current code already excludes `/cdn-cgi/`.
+- Untested fix: clear "Cookies and site data" in that browser. The owner uses Safari instead. Nothing was changed.
+
 ## Decided: do not raise again
 
 - Public index — rejected 2026-12-28 — it would advertise private apps.
+- Temporary Cloudflare rule sending `Clear-Site-Data` for the app above — declined 2026-12-28 — the owner uses Safari.
 
 ## History
+
+- 2026-12-28: built, deployed and protected (phase 1), then split into Dashboards and MCP only. Which apps are MCP-only was
+  decided by reading what each one serves: apps with only OAuth, health and `/mcp` routes count as MCP-only.
