@@ -14,7 +14,7 @@ h2{margin:0;padding-top:.55rem;font-size:1.1875rem;line-height:1.4;font-weight:7
 a{display:flex;align-items:baseline;gap:.5rem;min-height:44px;padding:.55rem 0;color:inherit;text-decoration:none}
 .name{overflow-wrap:anywhere}
 .lead{flex:1;min-width:1rem;border-bottom:2px dotted var(--rule)}
-.sub{color:var(--soft);font-size:1rem;overflow-wrap:anywhere}
+.sub{flex:none;max-width:60%;color:var(--soft);font-size:1rem;overflow-wrap:anywhere}
 a:hover .name,a:focus-visible .name{text-decoration:underline;text-decoration-color:var(--mark);text-underline-offset:.2em}
 a:hover .lead{border-color:var(--mark)}
 a:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
