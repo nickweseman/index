@@ -1,0 +1,25 @@
+# SPEC.md
+
+## What and why
+
+A private index page on the custom domain that links to every web app on the owner's subdomains. A new subdomain
+appears by itself: nobody edits a list.
+
+## Requirements
+
+- List every proxied A, AAAA or CNAME hostname under the zone, except the apex, `www` and the index itself.
+- Read the list live on each page load, with no dependency on the owner's PC.
+- Label each entry with its Cloudflare Access app name, else its page title, else its subdomain.
+- If Cloudflare cannot be read, say so. Never show an empty or partial list as if it were complete.
+- Only the owner can open it (Cloudflare Access, One-time PIN).
+
+## Phases
+
+1. Build, deploy and protect the page. Exit: signed-out requests get a 302 to Access on every hostname, and the owner
+   sees all of their subdomains after signing in.
+
+## Approved decisions
+
+- 2026-12-28: private behind Access, because the list names private apps.
+- 2026-12-28: discovery uses a read-only Cloudflare API token (DNS on this zone, Access apps on the account), stored
+  as an encrypted Pages secret.

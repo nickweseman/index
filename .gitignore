@@ -1,0 +1,7 @@
+node_modules/
+dist/
+src/build.generated.js
+.env*
+.dev.vars*
+.wrangler/
+.claude/
