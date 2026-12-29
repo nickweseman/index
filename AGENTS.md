@@ -18,29 +18,32 @@ Pages with Pages Functions; no framework and no dependencies.
   Removed the obsolete `"Add /mcp to connect an AI app."` note from the Dashboards header.
 - MCP-only cards now match Dashboards cards (`1b5ca67`): show the subdomain instead of the full `<host>/mcp` address,
   use the same `.grid` sizing, `MCP` + AI app badges, and `/mcp` copy button (with no link).
-- Live dashboard + MCP health checks added: `functions/api/health.js` + `src/health.js` (`POST /api/health`, protected
-  by the existing whole-host Access app plus `X-Requested-With: fetch`, host-validated via `isValidHost`), probed
-  asynchronously by `public/app.js` after render. Every card shows a status dot (green `Up`, red `Down`, or hollow
-  slate ring `Behind Cloudflare Access`); Dashboard+MCP cards also show an independent MCP status dot inside the `MCP`
-  badge. When any app is down, a dynamic `Down (N)` filter chip and top-bar down count appear. Optional
-  `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` Pages secrets are supported automatically when configured; without
-  them, Access-redirected dashboards degrade honestly instead of reporting false positives.
+- Live dashboard + MCP health checks shipped and verified live (`18a0e4e`): `functions/api/health.js` + `src/health.js`
+  (`POST /api/health`, protected by the existing whole-host Access app plus `X-Requested-With: fetch`, host-validated
+  via `isValidHost`), probed asynchronously by `public/app.js` after render. Every card shows a status dot (green `Up`,
+  red `Down`, or hollow slate ring `Behind Cloudflare Access`); Dashboard+MCP cards also show an independent MCP status
+  dot inside the `MCP` badge. When any app is down, a dynamic `Down (N)` filter chip and top-bar down count appear.
+  Cloudflare Access Service Token (`index-health-check` via reusable Service Auth policy `Index health check`) is
+  attached to all 13 whole-host private dashboard Access apps and configured in Pages production secrets
+  (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`), so both public and Access-protected dashboards get real origin
+  checks.
 - CSP in `src/handle.js` permits `script-src 'self'`, `manifest-src 'self'`, and `connect-src 'self'` (no inline
   scripts); `public/app.js` is cache-busted with `?v=<build>` so deploys never serve stale JS.
 - Tests: 21 pass (`npm test`); `npm run build` succeeds.
-- Verified 2026-12-28 (unit tests): dashboard up/down/timeout/Access-redirect classification, optional Service Token
-  header forwarding (never leaking `CF_API_TOKEN`), unauthenticated MCP `401 Bearer` vs `502`/timeout health checks,
-  and `/api/health` host/CSRF validation.
-- Not verified: browser visual check of the new health indicators (Chrome DevTools remote debugging was not active),
-  live health checks, inline rename/reset in Edge on Windows and iPad Safari (light/dark mode), and a new subdomain
-  appearing on the live site (unit test only).
+- Verified 2026-12-28 (unit tests): dashboard up/down/timeout/Access-redirect classification, Service Token header
+  forwarding (never leaking `CF_API_TOKEN`), unauthenticated MCP `401 Bearer` vs `502`/timeout health checks, and
+  `/api/health` host/CSRF validation.
+- Verified 2026-12-28 (live): owner confirmed deployed health checks (public + Access-protected dashboards via Service
+  Token and MCP checks) look good on the live site after redeploy (`d3858e75`).
+- Not verified: live inline rename/reset in iPad Safari (light/dark mode) and a new subdomain appearing on the live
+  site (unit test only).
 
 ## Where work picks up next
 
-Verify the deployed UI, health indicators (dashboard + MCP dots, tooltips, `Down (N)` filter chip), and inline renaming
-live in Edge on Windows and iPad Safari (light and dark mode). If full Up/Down checks on Access-protected dashboards
-are wanted later, create a Cloudflare Access Service Token, allow it on the target Access policies, and add
-`CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` as Pages secrets.
+All planned features are live and verified on desktop. If any follow-up is wanted later, verify iPad Safari (light/dark
+mode, inline rename/reset, health dots) or add new features as requested. When adding a new private Access-protected
+dashboard in the future, attach the reusable `Index health check` Service Auth policy alongside `Nick only` so the
+index can probe its origin.
 
 ## Layout
 
@@ -92,8 +95,9 @@ are wanted later, create a Cloudflare Access Service Token, allow it on the targ
 
 - Pages project: build `npm run build`, output `public`, production branch `master`, preview deployments off.
 - Production variables: `SITE_HOST`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `MCP_ONLY` (comma-separated subdomains), the secret
-  `CF_API_TOKEN`, KV namespace binding `NAMES` (for custom entry names), and optional Access Service Token secrets
-  `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` (for probing Access-protected dashboards).
+  `CF_API_TOKEN`, KV namespace binding `NAMES` (for custom entry names), and Access Service Token secrets
+  `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` (token `index-health-check`, reusable Service Auth policy
+  `Index health check` attached to whole-host private dashboard Access apps).
 - The token is account-owned and named "Index page (read-only)", with no expiry. Permissions: DNS Read and Analytics Read on
   the zone, and Access: Apps and Policies Read on the account.
 - To change its permissions: Manage Account → Account API Tokens (not the profile's API tokens page), then edit the existing
@@ -142,8 +146,10 @@ are wanted later, create a Cloudflare Access Service Token, allow it on the targ
 - 2026-12-28: aligned MCP-only cards with Dashboards cards (`1b5ca67`, `src/page.js`, `tests/index.test.js`, `SPEC.md`,
   `AGENTS.md`): removed the printed `<host>/mcp` endpoint box in favor of the subdomain + same `.card-meta` row
   (`MCP` + AI app badges and `/mcp` copy button) and shared `.grid` column sizing.
-- 2026-12-28: added async dashboard and MCP health checks (`src/health.js`, `functions/api/health.js`, `src/page.js`,
-  `public/app.js`, `tests/index.test.js`, `SPEC.md`, `AGENTS.md`): `POST /api/health` probes dashboards via `GET /`
-  (with optional `CF_ACCESS_CLIENT_ID`/`CF_ACCESS_CLIENT_SECRET` Service Token support and honest Access-redirect
+- 2026-12-28: added async dashboard and MCP health checks (`18a0e4e`, `src/health.js`, `functions/api/health.js`,
+  `src/page.js`, `public/app.js`, `tests/index.test.js`, `SPEC.md`, `AGENTS.md`): `POST /api/health` probes dashboards
+  via `GET /` (with `CF_ACCESS_CLIENT_ID`/`CF_ACCESS_CLIENT_SECRET` Service Token support and honest Access-redirect
   detection) and MCP endpoints via unauthenticated `POST /mcp` (`401 Bearer` = up, `5xx`/timeout = down), displaying
-  status dots on cards and MCP badges plus a dynamic `Down (N)` filter chip.
+  status dots on cards and MCP badges plus a dynamic `Down (N)` filter chip. Configured `index-health-check` Service
+  Token and reusable `Index health check` Service Auth policy across all 13 whole-host private dashboard Access apps,
+  redeployed, and verified live with the owner.
