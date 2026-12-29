@@ -68,6 +68,13 @@ const CSS = `
   --ok-bg:rgba(5,150,105,.12);
   --ok-fg:#047857;
   --ok-bd:rgba(5,150,105,.28);
+  --health-up:#10b981;
+  --health-down:#ef4444;
+  --health-access:#94a3b8;
+  --health-pending:#cbd5e1;
+  --down-bg:rgba(239,68,68,.09);
+  --down-fg:#b91c1c;
+  --down-bd:rgba(239,68,68,.28);
   --warn-bg:#fffbeb;
   --warn-fg:#92400e;
   --warn-bd:#fde68a;
@@ -111,6 +118,13 @@ const CSS = `
     --ok-bg:rgba(52,211,153,.16);
     --ok-fg:#6ee7b7;
     --ok-bd:rgba(52,211,153,.32);
+    --health-up:#34d399;
+    --health-down:#f87171;
+    --health-access:#64748b;
+    --health-pending:#475569;
+    --down-bg:rgba(248,113,113,.13);
+    --down-fg:#fca5a5;
+    --down-bd:rgba(248,113,113,.32);
     --warn-bg:rgba(245,158,11,.10);
     --warn-fg:#fcd34d;
     --warn-bd:rgba(245,158,11,.28);
@@ -254,7 +268,18 @@ h1{margin:0;font-size:clamp(1.5rem,3vw,1.875rem);font-weight:700;letter-spacing:
   color:var(--accent);
   font-weight:600;
 }
+.chip-down{
+  border-color:var(--down-bd);
+  color:var(--down-fg);
+}
+.chip-down.is-active{
+  border-color:var(--down-bd);
+  background:var(--down-bg);
+  color:var(--down-fg);
+}
+.chip[hidden]{display:none}
 .chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.summary-down{color:var(--down-fg);font-weight:600}
 .alerts{display:flex;flex-direction:column;gap:.65rem;margin-bottom:1.5rem}
 .banner{
   display:flex;
@@ -323,6 +348,7 @@ h2{
   transition:border-color .16s,box-shadow .16s,transform .16s,background .16s;
 }
 .card[hidden]{display:none}
+.card[data-health="down"]{border-color:var(--down-bd)}
 .card-dash:hover{
   border-color:var(--border-strong);
   background:var(--surface-hover);
@@ -450,6 +476,42 @@ h2{
   line-height:1.35;
 }
 .rename-error[hidden]{display:none}
+.name-row{
+  display:flex;
+  align-items:center;
+  gap:.45rem;
+  min-width:0;
+}
+.health-dot{
+  width:.56rem;
+  height:.56rem;
+  border-radius:999px;
+  flex:none;
+  display:inline-block;
+  background:var(--health-pending);
+  transition:background .2s,border-color .2s,box-shadow .2s;
+}
+.card-health{position:relative;z-index:2}
+.health-dot[data-state="pending"]{animation:health-pulse 1.2s ease-in-out infinite}
+.health-dot[data-state="up"]{
+  background:var(--health-up);
+  box-shadow:0 0 0 2px var(--ok-bg);
+}
+.health-dot[data-state="down"]{
+  background:var(--health-down);
+  box-shadow:0 0 0 2px var(--down-bg);
+}
+.health-dot[data-state="access"]{
+  background:transparent;
+  border:2px solid var(--health-access);
+}
+@keyframes health-pulse{
+  0%,100%{opacity:.35}
+  50%{opacity:.95}
+}
+@media(prefers-reduced-motion:reduce){
+  .health-dot[data-state="pending"]{animation:none}
+}
 .name{
   font-size:1.03125rem;
   font-weight:600;
@@ -493,7 +555,20 @@ h2{
   font:600 .71rem/1.2 var(--font-sans);
   letter-spacing:.01em;
 }
-.badge-mcp{background:var(--mcp-bg);color:var(--mcp-fg);border-color:var(--mcp-bd)}
+.badge-mcp{
+  position:relative;
+  z-index:2;
+  gap:.34rem;
+  background:var(--mcp-bg);
+  color:var(--mcp-fg);
+  border-color:var(--mcp-bd);
+}
+.badge-mcp .mcp-dot{width:.44rem;height:.44rem}
+.badge-mcp[data-mcp-health="down"]{
+  background:var(--down-bg);
+  color:var(--down-fg);
+  border-color:var(--down-bd);
+}
 .badge-llm[data-llm="claude"]{background:var(--claude-bg);color:var(--claude-fg);border-color:var(--claude-bd)}
 .badge-llm[data-llm="gemini"]{background:var(--gemini-bg);color:var(--gemini-fg);border-color:var(--gemini-bd)}
 .badge-llm[data-llm="meta-muse"]{background:var(--muse-bg);color:var(--muse-fg);border-color:var(--muse-bd)}
@@ -654,23 +729,27 @@ const searchTokens = ({ name, sub, host, hasMcp, llms }) =>
   [name, sub, host, hasMcp ? 'mcp' : '', ...llms].join(' ').toLowerCase();
 
 const cardAttrs = (site) => {
-  const { host, sub, name, defaultName = name, isCustom = false, hasMcp, llms } = site;
+  const { host, sub, name, defaultName = name, isCustom = false, mcpOnly = false, hasMcp, llms } = site;
   return (
     `data-host="${esc(host)}" data-sub="${esc(sub)}" data-default-name="${esc(defaultName)}" ` +
-    `data-custom="${isCustom ? 'true' : 'false'}" data-search="${esc(searchTokens(site))}" ` +
+    `data-custom="${isCustom ? 'true' : 'false'}" data-mcp-only="${mcpOnly ? 'true' : 'false'}" ` +
+    `data-search="${esc(searchTokens(site))}" ` +
     `data-mcp="${hasMcp ? 'true' : 'false'}" data-llms="${esc(llms.map(slug).join('|'))}"`
   );
 };
 
+const healthDot = (cls, label) =>
+  `<span class="health-dot ${cls}" data-state="pending" title="${esc(label)}" aria-label="${esc(label)}"></span>`;
+
 const dashboardCard = (site, canRename) => {
   const { host, sub, name, hasMcp, llms } = site;
   const meta = hasMcp
-    ? `<div class="card-meta"><div class="badges"><span class="badge badge-mcp">MCP</span>${llmBadges(llms)}</div>${copyButton(host, name, '/mcp')}</div>`
+    ? `<div class="card-meta"><div class="badges"><span title="Checking MCP health…" class="badge badge-mcp">MCP${healthDot('mcp-dot', 'Checking MCP health')}</span>${llmBadges(llms)}</div>${copyButton(host, name, '/mcp')}</div>`
     : '';
   return (
     `<li class="card card-dash" ${cardAttrs(site)}>` +
     `<div class="card-header">` +
-    `<a class="card-link" href="https://${esc(host)}/"><span class="name">${esc(name)}</span><span class="sub">${esc(sub)}</span></a>` +
+    `<a class="card-link" href="https://${esc(host)}/"><span class="name-row">${healthDot('card-health', 'Checking dashboard health')}<span class="name">${esc(name)}</span></span><span class="sub">${esc(sub)}</span></a>` +
     `<div class="card-top-actions">${canRename ? editButton(name) : ''}${ICONS.arrow}</div>` +
     `</div>${meta}</li>`
   );
@@ -682,7 +761,7 @@ const mcpCard = (site, canRename) => {
   return (
     `<li class="card card-mcp" ${cardAttrs(site)}>` +
     `<div class="card-header">` +
-    `<div class="card-title"><span class="name">${esc(name)}</span><span class="sub">${esc(sub)}</span></div>` +
+    `<div class="card-title"><span class="name-row">${healthDot('card-health', 'Checking MCP health')}<span class="name">${esc(name)}</span></span><span class="sub">${esc(sub)}</span></div>` +
     `${actions}` +
     `</div>` +
     `<div class="card-meta"><div class="badges"><span class="badge badge-mcp">MCP</span>${llmBadges(llms)}</div>${copyButton(host, name, '/mcp')}</div>` +
@@ -695,6 +774,7 @@ function renderToolbar(sites) {
   const activeLlms = [...new Set(sites.flatMap((s) => (s.hasMcp ? s.llms : [])))].sort();
   const chips = [
     '<button type="button" class="chip is-active" data-filter="all" aria-pressed="true">All</button>',
+    '<button type="button" class="chip chip-down" data-filter="down" aria-pressed="false" hidden>Down</button>',
     ...(anyMcp ? ['<button type="button" class="chip" data-filter="mcp" aria-pressed="false">MCP</button>'] : []),
     ...activeLlms.map(
       (l) => `<button type="button" class="chip" data-filter="${esc(slug(l))}" aria-pressed="false">${esc(l)}</button>`,

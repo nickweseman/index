@@ -14,6 +14,10 @@ appears by itself: nobody edits a list.
   the same card layout and `/mcp` copy button as Dashboards without a link.
 - Mark each dashboard that also has MCP. For every app with MCP, name the AI apps (Claude, Gemini, Meta Muse) that used it
   in the last 7 days.
+- Show live health status on every card (asynchronously after page load so slow/down apps never block rendering):
+  dashboards via `GET /` (optional Cloudflare Access Service Token support; otherwise Access-gated dashboards show a
+  neutral protected state rather than a false "Up"), and MCP endpoints via unauthenticated `POST /mcp` (`401 Bearer` =
+  Up, `5xx`/timeout = Down).
 - If Cloudflare cannot be read, say so. Never show an empty or partial list as if it were complete.
 - Only the owner can open it (Cloudflare Access, One-time PIN).
 
@@ -32,3 +36,7 @@ appears by itself: nobody edits a list.
   The apps store their own sign-ins separately, and a hand-kept list would go stale.
 - 2026-12-28: custom entry names are stored in a Cloudflare KV namespace (`NAMES`) so renames sync across PC and iPad and
   can be edited directly on the page behind the existing Access policy.
+- 2026-12-28: live dashboard and MCP health checks run asynchronously via `POST /api/health` without requiring any MCP
+  bearer tokens (`POST /mcp` expecting `401 Bearer`). Optional `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`
+  Pages secrets enable real origin checks behind Cloudflare Access; without them, Access-redirected dashboards display
+  an honest neutral "behind Access" state instead of a false positive.

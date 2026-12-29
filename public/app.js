@@ -21,6 +21,7 @@
 
       const matchesFilter =
         activeFilter === 'all' ||
+        (activeFilter === 'down' && card.dataset.health === 'down') ||
         (activeFilter === 'mcp' && hasMcp) ||
         llms.includes(activeFilter);
 
@@ -285,4 +286,106 @@
     const card = editBtn.closest('.card');
     if (card) openRename(card);
   });
+
+  function statusLabel(kind, result) {
+    if (!result) return `${kind} status unavailable`;
+    const detail = result.detail ? ` (${result.detail})` : '';
+    if (result.status === 'up') return `${kind} up${detail}`;
+    if (result.status === 'down') return `${kind} down${detail}`;
+    if (result.status === 'access') return `${kind} behind Cloudflare Access (not checked)`;
+    return `${kind} status unknown`;
+  }
+
+  function applyHealthDot(dot, state, label) {
+    if (!dot) return;
+    dot.dataset.state = state;
+    dot.title = label;
+    dot.setAttribute('aria-label', label);
+  }
+
+  async function runHealthChecks() {
+    if (!cards.length) return;
+    const targets = cards
+      .map((card) => ({
+        host: card.dataset.host || '',
+        dashboard: card.dataset.mcpOnly !== 'true',
+        mcp: card.dataset.mcp === 'true',
+      }))
+      .filter((t) => t.host);
+    if (!targets.length) return;
+
+    try {
+      const res = await fetch('/api/health', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+        },
+        body: JSON.stringify({ targets }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.results) throw new Error('Health check failed');
+
+      let downCount = 0;
+      let checkedUp = 0;
+      for (const card of cards) {
+        const host = card.dataset.host || '';
+        const info = data.results[host];
+        const isMcpOnly = card.dataset.mcpOnly === 'true';
+        const cardDot = card.querySelector('.card-health');
+        const mcpBadge = card.querySelector('.badge-mcp');
+        const mcpDot = card.querySelector('.mcp-dot');
+
+        const primary = isMcpOnly ? info?.mcp : info?.dashboard;
+        const primaryKind = isMcpOnly ? 'MCP' : 'Dashboard';
+        const primaryState = primary?.status || 'access';
+        applyHealthDot(cardDot, primaryState, statusLabel(primaryKind, primary));
+
+        if (!isMcpOnly && info?.mcp) {
+          const mcpLabel = statusLabel('MCP', info.mcp);
+          applyHealthDot(mcpDot, info.mcp.status, mcpLabel);
+          if (mcpBadge) {
+            mcpBadge.dataset.mcpHealth = info.mcp.status;
+            mcpBadge.title = mcpLabel;
+          }
+        }
+
+        const isDown = info?.dashboard?.status === 'down' || info?.mcp?.status === 'down';
+        const isUp = info?.dashboard?.status === 'up' || info?.mcp?.status === 'up';
+        card.dataset.health = isDown ? 'down' : isUp ? 'up' : 'access';
+        if (isDown) downCount++;
+        else if (isUp) checkedUp++;
+      }
+
+      const downChip = document.querySelector('.chip-down[data-filter="down"]');
+      if (downChip) {
+        downChip.hidden = downCount === 0;
+        downChip.textContent = `Down (${downCount})`;
+        if (downCount === 0 && activeFilter === 'down') setFilter('all');
+      }
+
+      const summaryEl = document.querySelector('.summary');
+      if (summaryEl) {
+        summaryEl.querySelector('.summary-health')?.remove();
+        const span = document.createElement('span');
+        span.className = downCount > 0 ? 'summary-health summary-down' : 'summary-health';
+        if (downCount > 0) {
+          span.textContent = ` · ${downCount} down`;
+        } else if (checkedUp > 0) {
+          span.textContent = ` · ${checkedUp} up`;
+        }
+        if (span.textContent) summaryEl.append(span);
+      }
+
+      applyFilters();
+    } catch {
+      for (const card of cards) {
+        applyHealthDot(card.querySelector('.card-health'), 'access', 'Health check unavailable');
+        const mcpDot = card.querySelector('.mcp-dot');
+        if (mcpDot) applyHealthDot(mcpDot, 'access', 'MCP health check unavailable');
+      }
+    }
+  }
+
+  runHealthChecks();
 })();

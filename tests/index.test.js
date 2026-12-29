@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hostsFromDns, mcpHostsFromAccess, namesFromAccess, tidyName, titleFromHtml } from '../src/discover.js';
 import { handle } from '../src/handle.js';
+import { checkDashboard, checkMcp, handleHealthCheck } from '../src/health.js';
 import { CUSTOM_NAMES_KEY, handleNameUpdate } from '../src/names.js';
 
 const env = { CF_API_TOKEN: 't0ken', CF_ACCOUNT_ID: 'acct', CF_ZONE_ID: 'zone', SITE_HOST: 'index.example.com' };
@@ -284,4 +285,149 @@ test('handleNameUpdate saves, resets, and validates custom names', async () => {
   const delRes = await handleNameUpdate(makeReq('DELETE', { host: 'two.example.com' }), { ...env, NAMES });
   assert.equal(delRes.status, 200);
   assert.deepEqual(JSON.parse(NAMES.readRaw(CUSTOM_NAMES_KEY)), {});
+});
+
+test('checkDashboard classifies up, down, Access redirects, and timeouts without leaking API token', async () => {
+  const seen = [];
+  const fetchFn = async (url, init) => {
+    seen.push({ url, init });
+    assert.equal(init.headers, undefined, 'no headers should be sent without a Service Token');
+    const host = new URL(url).host;
+    if (host === 'ok.example.com') return new Response('ok', { status: 200 });
+    if (host === 'app-redir.example.com') return new Response('', { status: 302, headers: { location: '/login' } });
+    if (host === 'access.example.com') {
+      return new Response('', {
+        status: 302,
+        headers: { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login/access.example.com' },
+      });
+    }
+    if (host === 'down.example.com') return new Response('bad gateway', { status: 502 });
+    if (host === 'timeout.example.com') {
+      const err = new Error('aborted');
+      err.name = 'TimeoutError';
+      throw err;
+    }
+    throw new Error('connect failed');
+  };
+
+  assert.equal((await checkDashboard('ok.example.com', env, fetchFn)).status, 'up');
+  assert.equal((await checkDashboard('app-redir.example.com', env, fetchFn)).status, 'up');
+  assert.equal((await checkDashboard('access.example.com', env, fetchFn)).status, 'access');
+  assert.deepEqual(await checkDashboard('down.example.com', env, fetchFn), {
+    status: 'down',
+    code: 502,
+    detail: 'HTTP 502',
+  });
+  assert.deepEqual(await checkDashboard('timeout.example.com', env, fetchFn), {
+    status: 'down',
+    detail: 'Timed out',
+  });
+  assert.deepEqual(await checkDashboard('offline.example.com', env, fetchFn), {
+    status: 'down',
+    detail: 'Unreachable',
+  });
+  assert.equal(seen.length, 6);
+});
+
+test('checkDashboard forwards Service Token headers when configured, never CF_API_TOKEN', async () => {
+  let capturedHeaders;
+  const fetchFn = async (_url, init) => {
+    capturedHeaders = init.headers;
+    return new Response('ok', { status: 200 });
+  };
+  const envWithToken = {
+    ...env,
+    CF_ACCESS_CLIENT_ID: 'svc-id.access',
+    CF_ACCESS_CLIENT_SECRET: 'svc-secret',
+  };
+  const res = await checkDashboard('priv.example.com', envWithToken, fetchFn);
+  assert.equal(res.status, 'up');
+  assert.deepEqual(capturedHeaders, {
+    'CF-Access-Client-Id': 'svc-id.access',
+    'CF-Access-Client-Secret': 'svc-secret',
+  });
+});
+
+test('checkMcp detects up via 401 Bearer without any token, and down on 502/timeout', async () => {
+  const fetchFn = async (url, init) => {
+    assert.equal(init.method, 'POST');
+    assert.equal(init.headers, undefined, 'MCP health check must not send any token');
+    const host = new URL(url).host;
+    if (host === 'up.example.com') {
+      return new Response('', {
+        status: 401,
+        headers: { 'www-authenticate': 'Bearer resource_metadata="https://up.example.com/.well-known/oauth-protected-resource"' },
+      });
+    }
+    if (host === 'down.example.com') return new Response('', { status: 502 });
+    if (host === 'gated.example.com') {
+      return new Response('', {
+        status: 302,
+        headers: { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login/gated.example.com' },
+      });
+    }
+    throw new Error('ECONNREFUSED');
+  };
+
+  assert.equal((await checkMcp('up.example.com', fetchFn)).status, 'up');
+  assert.equal((await checkMcp('down.example.com', fetchFn)).status, 'down');
+  assert.equal((await checkMcp('gated.example.com', fetchFn)).status, 'access');
+  assert.equal((await checkMcp('dead.example.com', fetchFn)).status, 'down');
+});
+
+test('handleHealthCheck validates requests, filters invalid hosts, and probes dashboard + MCP targets', async () => {
+  const makeReq = (body, headers = { 'x-requested-with': 'fetch' }) =>
+    new Request('https://index.example.com/api/health', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+
+  // Missing CSRF header -> 403
+  assert.equal((await handleHealthCheck(makeReq({ targets: [] }, {}), env, async () => {})).status, 403);
+  // Invalid body -> 400
+  assert.equal((await handleHealthCheck(makeReq('not-json'), env, async () => {})).status, 400);
+  assert.equal((await handleHealthCheck(makeReq({}), env, async () => {})).status, 400);
+
+  const probed = [];
+  const fetchFn = async (url) => {
+    const u = new URL(url);
+    probed.push(`${u.host}${u.pathname}`);
+    if (u.pathname === '/mcp') {
+      return u.host === 'both.example.com'
+        ? new Response('', { status: 401, headers: { 'www-authenticate': 'Bearer' } })
+        : new Response('', { status: 502 });
+    }
+    if (u.host === 'pub.example.com') return new Response('ok', { status: 200 });
+    return new Response('', {
+      status: 302,
+      headers: { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login/both.example.com' },
+    });
+  };
+
+  const res = await handleHealthCheck(
+    makeReq({
+      targets: [
+        { host: 'pub.example.com', dashboard: true, mcp: false },
+        { host: 'both.example.com', dashboard: true, mcp: true },
+        { host: 'onlymcp.example.com', dashboard: false, mcp: true },
+        { host: 'evil.other.com', dashboard: true, mcp: true },
+        { host: 'index.example.com', dashboard: true, mcp: false },
+      ],
+    }),
+    env,
+    fetchFn,
+  );
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.ok, true);
+  assert.equal(data.hasServiceToken, false);
+  assert.deepEqual(Object.keys(data.results).sort(), ['both.example.com', 'onlymcp.example.com', 'pub.example.com']);
+  assert.equal(data.results['pub.example.com'].dashboard.status, 'up');
+  assert.equal(data.results['pub.example.com'].mcp, undefined);
+  assert.equal(data.results['both.example.com'].dashboard.status, 'access');
+  assert.equal(data.results['both.example.com'].mcp.status, 'up');
+  assert.equal(data.results['onlymcp.example.com'].dashboard, undefined);
+  assert.equal(data.results['onlymcp.example.com'].mcp.status, 'down');
+  assert.equal(probed.some((p) => p.includes('evil.other.com') || p.includes('index.example.com')), false);
 });
