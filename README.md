@@ -61,6 +61,8 @@ so never list one as a step to finish a task.
   as the Pages variable), and `CF_ACCESS_CLIENT_ID` + `CF_ACCESS_CLIENT_SECRET` for real checks of Access-only dashboards.
 - To check a run, open the Worker's logs and look for `"event":"watchdog_run"`, logged every 5 minutes.
 - To check that a change bundles: `npx wrangler deploy --dry-run --config workers/watchdog/wrangler.jsonc`.
+- **Rollback:** revert the commit and push to `master` (auto-redeploys both Pages and `index-watchdog`), or roll back to
+  a previous deployment/version in the Cloudflare dashboard.
 
 ### Deliberate End-to-End Test Alert (and Cleanup)
 

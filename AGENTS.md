@@ -32,16 +32,21 @@ Pages with Pages Functions; no framework and no dependencies.
 - Analytics retry (`0cd3527`, deployed 2026-12-30): a failed AI app query is tried once more before the page shows the "did not say which AI
   apps" note. Likely cause of the note the owner saw: a cold query measured 4.3 seconds against the 5 second limit, and
   repeats took about 0.3 seconds. The original error was not captured, so the cause is inferred.
-- Watchdog cron Worker (`workers/watchdog/`) (merged `f4c4f34`): standalone Cloudflare Worker on `*/5 * * * *`
-  reusing `src/discover.js` (`listAll`, `hostsFromDns`, `mcpHostsFromAccess`, `namesFromAccess`, `parseMcpOnly`) and
-  `src/health.js` (`checkMcp`, `checkDashboard` with 10s per-target timeout, bounded to 6 concurrent probes). Persists
-  failure/alert state in KV (`WATCHDOG_KV` binding, key `watchdog:state`, isolated from `custom-names`), alerts via
-  `EMAIL` (`send_email`) from `watchdog@alerts.nickweseman.com` to secret `ALERT_TO_EMAIL` after 3 consecutive failures,
-  groups simultaneous outages into one email, suppresses re-alerts to once per 24h, sends one recovery email with
-  downtime duration, and logs Access-only hosts as `unmonitorable` without alerting unless Service Token secrets are
-  configured. Since 2026-12-30 pushes to `master` deploy it (see `README.md` -> Deploying). **Not verified:** a real
-  alert email.
-- Tests: 33 pass (`npm test` — 22 index + 11 watchdog); `npm run build` succeeds.
+- Watchdog cron Worker (`workers/watchdog/`) (merged `f4c4f34`, auto-deploy `7379fc3`): standalone Cloudflare Worker
+  on `*/5 * * * *` reusing `src/discover.js` (`listAll`, `hostsFromDns`, `mcpHostsFromAccess`, `namesFromAccess`,
+  `parseMcpOnly`) and `src/health.js` (`checkMcp`, `checkDashboard` with 10s per-target timeout, bounded to 6 concurrent
+  probes). Persists failure/alert state in KV (`WATCHDOG_KV` binding, key `watchdog:state`, isolated from `custom-names`),
+  alerts via `EMAIL` (`send_email`) from `watchdog@alerts.nickweseman.com` to secret `ALERT_TO_EMAIL` after 3 consecutive
+  failures, groups simultaneous outages into one email, suppresses re-alerts to once per 24h, sends one recovery email
+  with downtime duration, and logs Access-only hosts as `unmonitorable` without alerting unless Service Token secrets
+  are configured. Live since 2026-12-30: Workers Builds auto-deploys on push to `master`, `WATCHDOG_KV` and `EMAIL` are
+  bound in Cloudflare (`id` intentionally omitted from public `workers/watchdog/wrangler.jsonc`), all required secrets
+  are set (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `SITE_HOST`, `ALERT_TO_EMAIL`, `MCP_ONLY`), and production
+  `*/5` cron ticks succeed (first verified run `2026-12-30T18:21:02Z`: `watchdog_run`, 17 hosts, 16 up, 0 down,
+  1 unmonitorable). KV persistence across ticks, 3-failure alert, recovery email, and DNS-removal pruning are proven by
+  synthetic end-to-end tests through `workers/watchdog/index.js` `scheduled()`. **Not verified:** real inbox delivery
+  from a temporary live DNS record (synthetic test only).
+- Tests: 35 pass (`npm test` — 22 index + 13 watchdog); `npm run build` succeeds.
 - Verified 2026-12-28 (unit tests): dashboard up/down/timeout/Access-redirect classification, Service Token header
   forwarding (never leaking `CF_API_TOKEN`), unauthenticated MCP `401 Bearer` vs `502`/timeout health checks, and
   `/api/health` host/CSRF validation.
@@ -54,8 +59,10 @@ Pages with Pages Functions; no framework and no dependencies.
 
 ## Where work picks up next
 
-1. Finish the watchdog's live check: confirm a `watchdog_run` log entry (it needs the `CF_API_TOKEN` secret on the
-   `index-watchdog` Worker), then run one deliberate test alert and clean it up, as described in `README.md`.
+1. Both the index page and `index-watchdog` Worker are live and auto-deploy on push to `master`. Optional watchdog
+   follow-ups if wanted later: run the optional live DNS test alert in `README.md` to confirm inbox delivery directly,
+   or add `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` secrets to `index-watchdog` to monitor the remaining
+   Access-only host instead of logging it under `unmonitorable`.
 2. All index page features are live and verified on desktop. If any follow-up is wanted later, verify iPad Safari
    (light/dark mode, inline rename/reset, health dots) or add new features as requested. Every new private
    Access-protected dashboard needs the reusable `Index health check` Service Auth policy alongside `Nick only`, or its
@@ -113,8 +120,9 @@ Pages with Pages Functions; no framework and no dependencies.
 
 ## Deploying
 
-A push to `master` is the whole deploy: Pages for the index, Workers Builds for `index-watchdog`. Never list a deploy
-command as a step for the owner. Details and secret names: `README.md` -> Deploying.
+A push to `master` is the whole deploy: Pages for the index, Workers Builds for `index-watchdog`. Rollback: `git revert`
+and push to `master` (or roll back to a previous deployment/version in Cloudflare). Never list a deploy command as a
+step for the owner. Details and secret names: `README.md` -> Deploying.
 
 ## Environment
 
@@ -182,3 +190,9 @@ command as a step for the owner. Details and secret names: `README.md` -> Deploy
   to the analytics query (`0cd3527`; `src/llms.js`, `tests/index.test.js`) and attached `Index health check` to both apps
   through the Cloudflare API, reading each app before and after to confirm that only its policies changed. The policy rule
   had only been written in this file, so agents on other projects missed it; it is now in the global agent rules.
+- 2026-12-30: watchdog auto-deploy and live cron verification completed (`7379fc3` + issue #3): Workers Builds connected
+  to `master` (proven on `7379fc3`), `WATCHDOG_KV` bound in Cloudflare without committing its namespace ID, all required
+  secrets configured (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `SITE_HOST`, `ALERT_TO_EMAIL`, `MCP_ONLY`), first
+  live `*/5` cron tick confirmed (`2026-12-30T18:21:02Z`: 17 hosts, 16 up, 0 down, 1 unmonitorable), and synthetic
+  end-to-end `scheduled()` tests added in `tests/watchdog.test.js` covering disk-backed KV persistence across ticks,
+  3-failure alert, recovery email, and DNS-removal pruning.
