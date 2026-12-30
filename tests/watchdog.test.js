@@ -6,6 +6,7 @@ import workerEntry from '../workers/watchdog/index.js';
 import {
   DEFAULT_FROM_EMAIL,
   FAILURE_THRESHOLD,
+  MAX_CONCURRENT_PROBES,
   REALERT_INTERVAL_MS,
   WATCHDOG_STATE_KEY,
   WATCHDOG_TIMEOUT_MS,
@@ -154,6 +155,7 @@ test('wrangler.jsonc and Worker entry satisfy A1/A4/A7 structural requirements',
   assert.notEqual(WATCHDOG_STATE_KEY, CUSTOM_NAMES_KEY);
   assert.match(WATCHDOG_STATE_KEY, /^watchdog:/);
   assert.equal(WATCHDOG_TIMEOUT_MS, 10_000);
+  assert.equal(MAX_CONCURRENT_PROBES, 6);
   assert.equal(FAILURE_THRESHOLD, 3);
   assert.equal(REALERT_INTERVAL_MS, 24 * HOUR);
 
@@ -490,4 +492,147 @@ test('formatDuration formats seconds, minutes, hours, and days cleanly', () => {
   assert.equal(formatDuration(90 * MIN), '1h 30m');
   assert.equal(formatDuration(24 * HOUR), '1d');
   assert.equal(formatDuration(25 * HOUR + 5 * MIN), '1d 1h 5m');
+});
+
+test('6-connection cap: hanging hosts do not starve or falsely fail healthy hosts queued behind them', async () => {
+  const kv = createKv();
+  const mailer = createMailer();
+  const logger = createLogger();
+  const env = makeEnv({ kv, mailer });
+
+  const hangingHosts = Array.from({ length: 8 }, (_, i) => `hang${i}.example.com`);
+  const healthyDash = 'ok-dash.example.com';
+  const healthyMcp = 'ok-mcp.example.com';
+  const allRecords = [...hangingHosts, healthyDash, healthyMcp].map((h) => rec(h));
+
+  // Simulate Workers' 6-connection limit for outbound requests waiting on response headers.
+  const WORKER_CONN_CAP = 6;
+  let active = 0;
+  let inFlightSubmitted = 0;
+  let peakSubmitted = 0;
+  let peakActive = 0;
+  const queue = [];
+
+  const waitForAbort = (signal) =>
+    new Promise((_, reject) => {
+      if (signal?.aborted) {
+        reject(signal.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        return;
+      }
+      signal?.addEventListener(
+        'abort',
+        () => reject(signal.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' })),
+        { once: true },
+      );
+    });
+
+  const delayedResponse = (ms, responseFactory, signal) =>
+    new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(signal.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        return;
+      }
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve(responseFactory());
+      }, ms);
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(signal.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' }));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+
+  const releaseSlot = () => {
+    active -= 1;
+    while (queue.length > 0 && active < WORKER_CONN_CAP) {
+      const next = queue.shift();
+      if (!next.cancelled) {
+        next.start();
+        break;
+      }
+    }
+  };
+
+  const acquireSlot = (signal) =>
+    new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(signal.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        return;
+      }
+      if (active < WORKER_CONN_CAP) {
+        active += 1;
+        peakActive = Math.max(peakActive, active);
+        resolve();
+        return;
+      }
+      const entry = {
+        cancelled: false,
+        start() {
+          signal?.removeEventListener('abort', onAbort);
+          active += 1;
+          peakActive = Math.max(peakActive, active);
+          resolve();
+        },
+      };
+      const onAbort = () => {
+        entry.cancelled = true;
+        reject(signal.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' }));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      queue.push(entry);
+    });
+
+  const fetchFn = async (url, init = {}) => {
+    const u = new URL(url);
+    if (u.host === 'api.cloudflare.com') {
+      if (u.pathname.endsWith('/dns_records')) return apiPage(allRecords, 1);
+      return apiPage([{ name: 'OK MCP', destinations: [{ uri: `${healthyMcp}/mcp` }] }], 1);
+    }
+
+    inFlightSubmitted += 1;
+    peakSubmitted = Math.max(peakSubmitted, inFlightSubmitted);
+    try {
+      await acquireSlot(init.signal);
+      try {
+        if (u.host === healthyDash) return await delayedResponse(15, okDashboard, init.signal);
+        if (u.host === healthyMcp) return await delayedResponse(15, okMcp, init.signal);
+        return await waitForAbort(init.signal);
+      } finally {
+        releaseSlot();
+      }
+    } finally {
+      inFlightSubmitted -= 1;
+    }
+  };
+
+  const requestedTimeouts = [];
+  const origTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = (ms) => {
+    requestedTimeouts.push(ms);
+    return origTimeout.call(AbortSignal, 120);
+  };
+
+  try {
+    for (let i = 0; i < 3; i++) {
+      const summary = await runWatchdog(env, fetchFn, BASE_TIME + i * 5 * MIN, logger);
+      assert.equal(summary.totalHosts, 10);
+      assert.equal(summary.upCount, 2, `run ${i + 1}: both healthy hosts must remain up`);
+      assert.equal(summary.downCount, 8, `run ${i + 1}: only the 8 hanging hosts should be down`);
+      assert.deepEqual(
+        summary.down.map((d) => d.host),
+        hangingHosts,
+      );
+    }
+  } finally {
+    AbortSignal.timeout = origTimeout;
+  }
+
+  assert.ok(peakSubmitted <= MAX_CONCURRENT_PROBES, `expected at most ${MAX_CONCURRENT_PROBES} concurrent probes, saw ${peakSubmitted}`);
+  assert.ok(peakActive <= WORKER_CONN_CAP);
+  assert.ok(requestedTimeouts.every((ms) => ms === WATCHDOG_TIMEOUT_MS));
+  assert.equal(mailer.sent.length, 1);
+  assert.equal(mailer.sent[0].subject, '[Watchdog] 8 apps down: hang0.example.com (+7 more)');
+  assert.doesNotMatch(mailer.sent[0].text, /ok-dash\.example\.com|ok-mcp\.example\.com/);
+  assert.doesNotMatch(mailer.sent[0].html, /ok-dash\.example\.com|ok-mcp\.example\.com/);
 });

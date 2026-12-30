@@ -10,6 +10,7 @@ import { checkDashboard, checkMcp, hasServiceToken } from '../../src/health.js';
 
 export const WATCHDOG_STATE_KEY = 'watchdog:state';
 export const WATCHDOG_TIMEOUT_MS = 10_000;
+export const MAX_CONCURRENT_PROBES = 6;
 export const FAILURE_THRESHOLD = 3;
 export const REALERT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const ALLOWED_FROM_DOMAIN = '@alerts.nickweseman.com';
@@ -243,13 +244,32 @@ async function sendAlertEmail(env, message) {
   });
 }
 
+async function mapWithConcurrency(items, limit, fn) {
+  const results = new Array(items.length);
+  let nextIndex = 0;
+
+  async function worker() {
+    while (nextIndex < items.length) {
+      const idx = nextIndex;
+      nextIndex += 1;
+      results[idx] = await fn(items[idx], idx);
+    }
+  }
+
+  const workerCount = Math.min(limit, items.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return results;
+}
+
 export async function runWatchdog(env, fetchFn, now = Date.now(), logger = console) {
   if (!env?.WATCHDOG_KV) {
     throw new Error('WATCHDOG_KV binding is not configured.');
   }
 
   const discovered = await discoverTargets(env, fetchFn);
-  const probeResults = await Promise.all(discovered.map((target) => probeTarget(target, env, fetchFn)));
+  const probeResults = await mapWithConcurrency(discovered, MAX_CONCURRENT_PROBES, (target) =>
+    probeTarget(target, env, fetchFn),
+  );
   probeResults.sort((a, b) => a.host.localeCompare(b.host));
 
   const prevState = await readState(env.WATCHDOG_KV);

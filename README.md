@@ -20,7 +20,8 @@ All tests run locally with `node --test` and require no network access.
 ### How It Works
 
 1. **Discovery:** On every 5-minute run, the Worker lists proxied DNS records and Cloudflare Access apps via the Cloudflare API (same rules as the index page: excludes the zone apex, `www`, `SITE_HOST`, unproxied records, and wildcards).
-2. **Probing (10s timeout per target):**
+2. **Probing (10s timeout per target, max 6 concurrent probes):**
+   - Probes are bounded to 6 concurrent connections (matching Cloudflare Workers' outbound connection limit) so each target gets its full 10s timeout even if 6+ other hosts hang.
    - **MCP hosts** (hosts with an `/mcp` Access app or listed in `MCP_ONLY`) are probed with `checkMcp` (`POST https://<host>/mcp`, unauthenticated: `401 Bearer` = up, `5xx`/timeout/unreachable = down).
    - **Public dashboards** (and Access-protected dashboards when Service Token secrets are configured) are probed with `checkDashboard` (`GET https://<host>/`).
    - `CF_API_TOKEN` is only ever sent to `api.cloudflare.com`, never to probed sites.
@@ -115,4 +116,4 @@ To verify real email delivery end-to-end without disrupting any live app:
    - Proxy status: **Proxied**
 2. Wait ~15 minutes (3 cron ticks at `*/5 * * * *`) and confirm you receive one email from `watchdog@alerts.nickweseman.com` with subject `[Watchdog] 1 app down: watchdog-test.<your-zone>`.
 3. Delete the temporary `watchdog-test` DNS record in Cloudflare DNS.
-4. On the next 5-minute tick, the watchdog automatically prunes the removed hostname from `watchdog:state` (or delete the state key manually if desired: `npx wrangler kv key delete watchdog:state --namespace-id <kv-namespace-id>`).
+4. On the next 5-minute tick, the watchdog automatically prunes the removed hostname from `watchdog:state` (or delete the state key manually if desired: `npx wrangler kv key delete watchdog:state --namespace-id <kv-namespace-id> --remote`).

@@ -34,14 +34,14 @@ Pages with Pages Functions; no framework and no dependencies.
   repeats took about 0.3 seconds. The original error was not captured, so the cause is inferred.
 - Watchdog cron Worker (`workers/watchdog/`) implemented (pending deploy): standalone Cloudflare Worker on `*/5 * * * *`
   reusing `src/discover.js` (`listAll`, `hostsFromDns`, `mcpHostsFromAccess`, `namesFromAccess`, `parseMcpOnly`) and
-  `src/health.js` (`checkMcp`, `checkDashboard` with 10s per-target timeout). Persists failure/alert state in KV
-  (`WATCHDOG_KV` binding, key `watchdog:state`, isolated from `custom-names`), alerts via `EMAIL` (`send_email`) from
-  `watchdog@alerts.nickweseman.com` to secret `ALERT_TO_EMAIL` after 3 consecutive failures, groups simultaneous outages
-  into one email, suppresses re-alerts to once per 24h, sends one recovery email with downtime duration, and logs
-  Access-only hosts as `unmonitorable` without alerting unless Service Token secrets are configured. Not yet deployed
-  live (Wrangler auth and production secrets unavailable in maker environment; see `README.md` for deploy and test
-  alert commands).
-- Tests: 32 pass (`npm test` — 22 index + 10 watchdog); `npm run build` succeeds.
+  `src/health.js` (`checkMcp`, `checkDashboard` with 10s per-target timeout, bounded to 6 concurrent probes). Persists
+  failure/alert state in KV (`WATCHDOG_KV` binding, key `watchdog:state`, isolated from `custom-names`), alerts via
+  `EMAIL` (`send_email`) from `watchdog@alerts.nickweseman.com` to secret `ALERT_TO_EMAIL` after 3 consecutive failures,
+  groups simultaneous outages into one email, suppresses re-alerts to once per 24h, sends one recovery email with
+  downtime duration, and logs Access-only hosts as `unmonitorable` without alerting unless Service Token secrets are
+  configured. Not yet deployed live (Wrangler auth and production secrets unavailable in maker environment; see
+  `README.md` for deploy and test alert commands).
+- Tests: 33 pass (`npm test` — 22 index + 11 watchdog); `npm run build` succeeds.
 - Verified 2026-12-28 (unit tests): dashboard up/down/timeout/Access-redirect classification, Service Token header
   forwarding (never leaking `CF_API_TOKEN`), unauthenticated MCP `401 Bearer` vs `502`/timeout health checks, and
   `/api/health` host/CSRF validation.
