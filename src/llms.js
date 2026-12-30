@@ -26,7 +26,10 @@ async function queryZone(env, fetchFn, now) {
     body: JSON.stringify({ query: buildQuery(now), variables: { zone: env.CF_ZONE_ID } }),
     signal: AbortSignal.timeout(5000),
   });
-  if (!res.ok) throw new Error(`Cloudflare analytics returned HTTP ${res.status}`);
+  if (!res.ok) {
+    res.body?.cancel?.().catch(() => {});
+    throw new Error(`Cloudflare analytics returned HTTP ${res.status}`);
+  }
   const body = await res.json();
   const zone = body.data?.viewer?.zones?.[0];
   if (body.errors?.length || !zone) throw new Error(`Cloudflare analytics: ${body.errors?.[0]?.message ?? 'no zone'}`);
@@ -41,7 +44,9 @@ export async function llmsByHost(env, fetchFn, now = Date.now()) {
     return queryZone(env, fetchFn, now);
   });
   const seen = new Map();
-  for (const { dimensions } of Object.values(zone).flat()) {
+  for (const row of Object.values(zone).flat()) {
+    const dimensions = row?.dimensions;
+    if (!dimensions?.userAgent || !dimensions?.clientRequestHTTPHost) continue;
     const llm = LLMS.find((l) => l.agent.test(dimensions.userAgent));
     if (!llm) continue;
     const host = dimensions.clientRequestHTTPHost.toLowerCase();

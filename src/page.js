@@ -726,15 +726,16 @@ const editButton = (name) =>
   `<button type="button" class="edit-btn" title="Rename ${esc(name)}" aria-label="Rename ${esc(name)}">${ICONS.edit}</button>`;
 
 const searchTokens = ({ name, sub, host, hasMcp, llms }) =>
-  [name, sub, host, hasMcp ? 'mcp' : '', ...llms].join(' ').toLowerCase();
+  [name, sub, host, hasMcp ? 'mcp' : '', ...(hasMcp ? llms : [])].join(' ').toLowerCase();
 
 const cardAttrs = (site) => {
   const { host, sub, name, defaultName = name, isCustom = false, mcpOnly = false, hasMcp, llms } = site;
+  const shownLlms = hasMcp ? llms : [];
   return (
     `data-host="${esc(host)}" data-sub="${esc(sub)}" data-default-name="${esc(defaultName)}" ` +
     `data-custom="${isCustom ? 'true' : 'false'}" data-mcp-only="${mcpOnly ? 'true' : 'false'}" ` +
     `data-search="${esc(searchTokens(site))}" ` +
-    `data-mcp="${hasMcp ? 'true' : 'false'}" data-llms="${esc(llms.map(slug).join('|'))}"`
+    `data-mcp="${hasMcp ? 'true' : 'false'}" data-llms="${esc(shownLlms.map(slug).join('|'))}"`
   );
 };
 

@@ -9,13 +9,20 @@ const JSON_HEADERS = {
 
 const jsonResponse = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
 
+const HOST_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+function isHostname(h) {
+  if (!h || h.length > 253) return false;
+  return h.split('.').every((label) => HOST_LABEL_RE.test(label));
+}
+
 export function isValidHost(host, siteHost) {
-  if (typeof host !== 'string') return false;
+  if (typeof host !== 'string' || typeof siteHost !== 'string') return false;
   const h = host.trim().toLowerCase();
-  if (!h || !/^[a-z0-9.-]+$/.test(h)) return false;
-  if (!siteHost) return true;
-  const site = siteHost.toLowerCase();
-  const zone = site.slice(site.indexOf('.') + 1);
+  const site = siteHost.trim().toLowerCase();
+  const dot = site.indexOf('.');
+  if (dot <= 0 || !isHostname(site) || !isHostname(h)) return false;
+  const zone = site.slice(dot + 1);
   return h.endsWith(`.${zone}`) && h !== site && h !== `www.${zone}`;
 }
 
@@ -75,7 +82,12 @@ export async function handleNameUpdate(request, env) {
 
   try {
     const existing = await env.NAMES.get(CUSTOM_NAMES_KEY, 'json');
-    const map = existing && typeof existing === 'object' && !Array.isArray(existing) ? { ...existing } : {};
+    const map = {};
+    if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
+      for (const [k, v] of Object.entries(existing)) {
+        map[k.toLowerCase()] = v;
+      }
+    }
     if (name) {
       map[host] = name;
     } else {

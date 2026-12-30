@@ -1,3 +1,4 @@
+import { MAX_CONCURRENT_PROBES, mapWithConcurrency } from '../../src/concurrency.js';
 import {
   hostsFromDns,
   listAll,
@@ -8,9 +9,9 @@ import {
 } from '../../src/discover.js';
 import { checkDashboard, checkMcp, hasServiceToken } from '../../src/health.js';
 
+export { MAX_CONCURRENT_PROBES };
 export const WATCHDOG_STATE_KEY = 'watchdog:state';
 export const WATCHDOG_TIMEOUT_MS = 10_000;
-export const MAX_CONCURRENT_PROBES = 6;
 export const FAILURE_THRESHOLD = 3;
 export const REALERT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const ALLOWED_FROM_DOMAIN = '@alerts.nickweseman.com';
@@ -242,23 +243,6 @@ async function sendAlertEmail(env, message) {
     text: message.text,
     html: message.html,
   });
-}
-
-async function mapWithConcurrency(items, limit, fn) {
-  const results = new Array(items.length);
-  let nextIndex = 0;
-
-  async function worker() {
-    while (nextIndex < items.length) {
-      const idx = nextIndex;
-      nextIndex += 1;
-      results[idx] = await fn(items[idx], idx);
-    }
-  }
-
-  const workerCount = Math.min(limit, items.length);
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
-  return results;
 }
 
 export async function runWatchdog(env, fetchFn, now = Date.now(), logger = console) {

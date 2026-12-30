@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { MAX_CONCURRENT_PROBES } from '../src/concurrency.js';
 import { hostsFromDns, mcpHostsFromAccess, namesFromAccess, tidyName, titleFromHtml } from '../src/discover.js';
 import { handle } from '../src/handle.js';
 import { checkDashboard, checkMcp, handleHealthCheck } from '../src/health.js';
-import { CUSTOM_NAMES_KEY, handleNameUpdate } from '../src/names.js';
+import { llmsByHost } from '../src/llms.js';
+import { CUSTOM_NAMES_KEY, handleNameUpdate, isValidHost } from '../src/names.js';
 
 const env = { CF_API_TOKEN: 't0ken', CF_ACCOUNT_ID: 'acct', CF_ZONE_ID: 'zone', SITE_HOST: 'index.example.com' };
 const rec = (name, extra) => ({ type: 'CNAME', name, proxied: true, ...extra });
@@ -454,4 +456,221 @@ test('handleHealthCheck validates requests, filters invalid hosts, and probes da
   assert.equal(data.results['onlymcp.example.com'].dashboard, undefined);
   assert.equal(data.results['onlymcp.example.com'].mcp.status, 'down');
   assert.equal(probed.some((p) => p.includes('evil.other.com') || p.includes('index.example.com')), false);
+});
+
+test('isValidHost and hostsFromDns fail closed on missing SITE_HOST, handle mixed case, and reject malformed labels', () => {
+  assert.equal(isValidHost('app.example.com', undefined), false);
+  assert.equal(isValidHost('app.example.com', ''), false);
+  assert.equal(isValidHost('app.example.com', 'localhost'), false);
+  assert.equal(isValidHost('..example.com', 'index.example.com'), false);
+  assert.equal(isValidHost('.example.com', 'index.example.com'), false);
+  assert.equal(isValidHost('a..b.example.com', 'index.example.com'), false);
+  assert.equal(isValidHost('-bad.example.com', 'index.example.com'), false);
+  assert.equal(isValidHost('bad-.example.com', 'index.example.com'), false);
+  assert.equal(isValidHost('app.example.com', ' Index.Example.COM '), true);
+
+  const records = [
+    rec('one.example.com'),
+    rec('..example.com'),
+    rec('-bad.example.com'),
+    rec('Index.Example.com'),
+  ];
+  assert.deepEqual(hostsFromDns(records, ' Index.Example.COM '), ['one.example.com']);
+});
+
+test('handleHealthCheck fails closed when SITE_HOST is missing so Service Token is never leaked', async () => {
+  let called = false;
+  const fetchFn = async () => {
+    called = true;
+    return new Response('ok');
+  };
+  const req = new Request('https://index.example.com/api/health', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' },
+    body: JSON.stringify({ targets: [{ host: 'attacker.evil.com', dashboard: true, mcp: false }] }),
+  });
+  const res = await handleHealthCheck(
+    req,
+    { CF_ACCESS_CLIENT_ID: 'svc-id', CF_ACCESS_CLIENT_SECRET: 'svc-secret' },
+    fetchFn,
+  );
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.deepEqual(data.results, {});
+  assert.equal(called, false);
+});
+
+test('non-MCP cards do not expose AI client tokens in data-llms or data-search', async () => {
+  const fetchFn = fakeFetch({
+    dns: [[rec('mcp-app.example.com'), rec('plain.example.com')]],
+    access: [[{ name: 'MCP App', destinations: [{ uri: 'mcp-app.example.com/mcp' }] }]],
+    llms: [
+      ['mcp-app.example.com', 'Google'],
+      ['plain.example.com', 'Google'],
+    ],
+  });
+  const html = await (await handle(env, fetchFn, 'b')).text();
+  const plainCard = /<li class="card\b[^>]*data-host="plain\.example\.com"[^>]*>/.exec(html)?.[0] ?? '';
+  assert.ok(plainCard, 'expected plain card to render');
+  assert.match(plainCard, /data-mcp="false"/);
+  assert.match(plainCard, /data-llms=""/);
+  assert.doesNotMatch(plainCard, /data-search="[^"]*gemini/i);
+});
+
+test('handleNameUpdate normalizes mixed-case KV keys on reset and rename', async () => {
+  const NAMES = fakeKv({
+    [CUSTOM_NAMES_KEY]: JSON.stringify({ 'One.Example.COM': 'Old Name' }),
+  });
+  const delReq = new Request('https://index.example.com/api/names', {
+    method: 'DELETE',
+    headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' },
+    body: JSON.stringify({ host: 'one.example.com' }),
+  });
+  const res = await handleNameUpdate(delReq, { ...env, NAMES });
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(NAMES.readRaw(CUSTOM_NAMES_KEY)), {});
+});
+
+test('titleFromHtml handles common HTML entities and ignores non-title tags', () => {
+  assert.equal(titleFromHtml('<titlebar>Wrong</titlebar><title>Nick&#x27;s &amp; Muse&apos;s&nbsp;App &AMP; Co</title>'), "Nick's & Muse's App & Co");
+});
+
+test('llmsByHost ignores null buckets or incomplete dimensions and cancels unread error bodies', async () => {
+  let cancelled = false;
+  let attempts = 0;
+  const fetchFn = async () => {
+    attempts++;
+    if (attempts === 1) {
+      return {
+        ok: false,
+        status: 503,
+        body: { cancel: async () => { cancelled = true; } },
+      };
+    }
+    return Response.json({
+      data: {
+        viewer: {
+          zones: [{
+            d0: null,
+            d1: [{ dimensions: null }, { dimensions: { clientRequestHTTPHost: 'app.example.com', userAgent: 'Google' } }],
+          }],
+        },
+      },
+      errors: null,
+    });
+  };
+  const map = await llmsByHost(env, fetchFn, Date.now());
+  assert.equal(attempts, 2);
+  assert.equal(cancelled, true);
+  assert.deepEqual(map.get('app.example.com'), ['Gemini']);
+});
+
+test('discover cancels unread response bodies and caps concurrent outbound probes to 6', async () => {
+  const hosts = Array.from({ length: 10 }, (_, i) => `app${i}.example.com`);
+  let inFlight = 0;
+  let peakInFlight = 0;
+  let uncancelledBodies = 0;
+
+  const makeTrackedResponse = (body, init) => {
+    uncancelledBodies++;
+    let done = false;
+    const finish = () => {
+      if (!done) {
+        done = true;
+        uncancelledBodies--;
+      }
+    };
+    return {
+      ok: (init?.status ?? 200) >= 200 && (init?.status ?? 200) < 300,
+      status: init?.status ?? 200,
+      headers: new Headers(init?.headers),
+      body: { cancel: async () => { finish(); } },
+      async text() {
+        finish();
+        return body;
+      },
+    };
+  };
+
+  const fetchFn = async (url, init) => {
+    const u = new URL(url);
+    if (u.host === 'api.cloudflare.com') {
+      if (u.pathname.endsWith('/graphql')) {
+        return Response.json({ data: { viewer: { zones: [{ d0: [] }] } }, errors: null });
+      }
+      if (u.pathname.endsWith('/dns_records')) return json(hosts.map((h) => rec(h)));
+      return json([]);
+    }
+    inFlight++;
+    peakInFlight = Math.max(peakInFlight, inFlight);
+    try {
+      await new Promise((r) => setTimeout(r, 15));
+      if (u.pathname === '/mcp') {
+        return makeTrackedResponse('', { status: 401, headers: { 'www-authenticate': 'Bearer' } });
+      }
+      if (u.host === 'app0.example.com') {
+        return makeTrackedResponse('not html', { status: 302, headers: { location: '/login' } });
+      }
+      return makeTrackedResponse(`<title>Title ${u.host}</title>`, {
+        status: 200,
+        headers: { 'content-type': 'Text/HTML; charset=utf-8' },
+      });
+    } finally {
+      inFlight--;
+    }
+  };
+
+  const res = await handle(env, fetchFn, 'b');
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.ok(peakInFlight <= MAX_CONCURRENT_PROBES, `expected <= ${MAX_CONCURRENT_PROBES} concurrent probes, saw ${peakInFlight}`);
+  assert.equal(uncancelledBodies, 0, 'every probed response body must be read or cancelled');
+  assert.match(html, /Title app1\.example\.com/);
+});
+
+test('handleHealthCheck caps concurrent outbound probes to 6 so hanging hosts do not starve healthy hosts', async () => {
+  const hanging = Array.from({ length: 7 }, (_, i) => ({ host: `hang${i}.example.com`, dashboard: true, mcp: true }));
+  const healthy = { host: 'ok.example.com', dashboard: true, mcp: true };
+  let inFlight = 0;
+  let peakInFlight = 0;
+
+  const fetchFn = async (url, init) => {
+    const u = new URL(url);
+    inFlight++;
+    peakInFlight = Math.max(peakInFlight, inFlight);
+    try {
+      if (u.host === 'ok.example.com') {
+        await new Promise((r) => setTimeout(r, 10));
+        return u.pathname === '/mcp'
+          ? new Response('', { status: 401, headers: { 'www-authenticate': 'Bearer' } })
+          : new Response('ok', { status: 200 });
+      }
+      await new Promise((_, reject) => {
+        init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('timeout'), { name: 'TimeoutError' })), {
+          once: true,
+        });
+      });
+    } finally {
+      inFlight--;
+    }
+  };
+
+  const origTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = () => origTimeout.call(AbortSignal, 60);
+  try {
+    const req = new Request('https://index.example.com/api/health', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' },
+      body: JSON.stringify({ targets: [...hanging, healthy] }),
+    });
+    const res = await handleHealthCheck(req, env, fetchFn);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.ok(peakInFlight <= MAX_CONCURRENT_PROBES, `expected <= ${MAX_CONCURRENT_PROBES} concurrent probes, saw ${peakInFlight}`);
+    assert.equal(data.results['ok.example.com'].dashboard.status, 'up');
+    assert.equal(data.results['ok.example.com'].mcp.status, 'up');
+    assert.equal(data.results['hang0.example.com'].dashboard.status, 'down');
+  } finally {
+    AbortSignal.timeout = origTimeout;
+  }
 });

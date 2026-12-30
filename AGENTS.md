@@ -46,7 +46,7 @@ Pages with Pages Functions; no framework and no dependencies.
   1 unmonitorable). KV persistence across ticks, 3-failure alert, recovery email, and DNS-removal pruning are proven by
   synthetic end-to-end tests through `workers/watchdog/index.js` `scheduled()`. **Not verified:** real inbox delivery
   from a temporary live DNS record (synthetic test only).
-- Tests: 35 pass (`npm test` — 22 index + 13 watchdog); `npm run build` succeeds.
+- Tests: 43 pass (`npm test` — 30 index + 13 watchdog); `npm run build` succeeds.
 - Verified 2026-12-28 (unit tests): dashboard up/down/timeout/Access-redirect classification, Service Token header
   forwarding (never leaking `CF_API_TOKEN`), unauthenticated MCP `401 Bearer` vs `502`/timeout health checks, and
   `/api/health` host/CSRF validation.
@@ -74,6 +74,7 @@ Pages with Pages Functions; no framework and no dependencies.
 - `functions/index.js`: the `/` route.
 - `functions/api/names.js`: `PUT`/`DELETE /api/names` for saving and resetting custom entry names in KV.
 - `functions/api/health.js`: `POST /api/health` for async dashboard and MCP health checks.
+- `src/concurrency.js`: shared bounded concurrency helper (`MAX_CONCURRENT_PROBES = 6`) for Workers' 6-connection limit.
 - `src/handle.js`: response, headers and the error path.
 - `src/discover.js`: reads DNS, Access apps, and KV custom names, filters hostnames, picks names, detects MCP.
 - `src/names.js`: KV read/write and validation for custom entry names.
@@ -196,3 +197,13 @@ step for the owner. Details and secret names: `README.md` -> Deploying.
   live `*/5` cron tick confirmed (`2026-12-30T18:21:02Z`: 17 hosts, 16 up, 0 down, 1 unmonitorable), and synthetic
   end-to-end `scheduled()` tests added in `tests/watchdog.test.js` covering disk-backed KV persistence across ticks,
   3-failure alert, recovery email, and DNS-removal pruning.
+- 2026-12-30: bug-fix pass (`src/concurrency.js`, `src/discover.js`, `src/health.js`, `src/llms.js`, `src/names.js`,
+  `src/page.js`, `public/app.js`, `workers/watchdog/watchdog.js`, `tests/index.test.js`, `AGENTS.md`). Fixed Cloudflare
+  Workers 6-connection starvation in `discover()` and `handleHealthCheck()` (sharing `mapWithConcurrency` with the
+  watchdog), cancelled unread/error response bodies in `discover()` and `llmsByHost()`, made `isValidHost` fail closed
+  when `SITE_HOST` is missing and enforce valid DNS labels + case-insensitive `SITE_HOST` matching, stopped non-MCP cards
+  from leaking AI client tokens into `data-llms`/`data-search`, normalized mixed-case KV keys on custom name updates,
+  expanded HTML title entity decoding, and fixed `public/app.js` UI bugs (copy button double-click sticking to `"Copied"`,
+  clipboard `execCommand` fallback + iPad readonly selection, settling missing/failed MCP health dots and badge tooltips,
+  rename focus/detached-form races, and applying browser-restored search queries on load/`pageshow`). Verified via `npm test`
+  (43 pass), `node --check public/app.js`, and `npm run build`; frontend UI fixes not yet browser-verified live.

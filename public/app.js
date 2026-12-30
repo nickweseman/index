@@ -102,17 +102,24 @@
 
   async function copyText(text) {
     if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return;
+      try {
+        await navigator.clipboard.writeText(text);
+        return;
+      } catch {
+        // Fall back to execCommand below when Clipboard API is denied or unavailable.
+      }
     }
     const ta = document.createElement('textarea');
     ta.value = text;
+    ta.readOnly = true;
     ta.style.position = 'fixed';
     ta.style.opacity = '0';
     document.body.appendChild(ta);
     ta.select();
-    document.execCommand('copy');
+    ta.setSelectionRange(0, text.length);
+    const copied = document.execCommand('copy');
     ta.remove();
+    if (!copied) throw new Error('Copy failed');
   }
 
   document.addEventListener('click', async (e) => {
@@ -125,13 +132,13 @@
     try {
       await copyText(url);
       const label = btn.querySelector('.copy-label');
-      const prev = label?.textContent ?? '';
+      if (label && !btn.dataset.origLabel) btn.dataset.origLabel = label.textContent ?? '';
       btn.classList.add('is-copied');
       if (label) label.textContent = 'Copied';
       clearTimeout(Number(btn.dataset.timerId || 0));
       const timerId = setTimeout(() => {
         btn.classList.remove('is-copied');
-        if (label) label.textContent = prev || 'Copy';
+        if (label) label.textContent = btn.dataset.origLabel || 'Copy';
       }, 1800);
       btn.dataset.timerId = String(timerId);
     } catch {
@@ -196,8 +203,9 @@
 
       const finalName = data.name || defaultName;
       updateCardName(card, finalName, Boolean(data.name));
-      closeRename(card, true);
+      if (form.isConnected) closeRename(card, activeEditCard === card);
     } catch (err) {
+      if (!form.isConnected) return;
       errorEl.textContent = err.message || 'Could not save name.';
       errorEl.hidden = false;
       for (const el of controls) el.disabled = false;
@@ -341,11 +349,12 @@
         const primaryState = primary?.status || 'access';
         applyHealthDot(cardDot, primaryState, statusLabel(primaryKind, primary));
 
-        if (!isMcpOnly && info?.mcp) {
-          const mcpLabel = statusLabel('MCP', info.mcp);
-          applyHealthDot(mcpDot, info.mcp.status, mcpLabel);
+        if (!isMcpOnly && mcpDot) {
+          const mcpState = info?.mcp?.status || 'access';
+          const mcpLabel = statusLabel('MCP', info?.mcp);
+          applyHealthDot(mcpDot, mcpState, mcpLabel);
           if (mcpBadge) {
-            mcpBadge.dataset.mcpHealth = info.mcp.status;
+            mcpBadge.dataset.mcpHealth = mcpState;
             mcpBadge.title = mcpLabel;
           }
         }
@@ -383,9 +392,16 @@
         applyHealthDot(card.querySelector('.card-health'), 'access', 'Health check unavailable');
         const mcpDot = card.querySelector('.mcp-dot');
         if (mcpDot) applyHealthDot(mcpDot, 'access', 'MCP health check unavailable');
+        const mcpBadge = card.querySelector('.badge-mcp');
+        if (mcpBadge && mcpDot) mcpBadge.title = 'MCP health check unavailable';
       }
     }
   }
+
+  if (searchInput?.value) applyFilters();
+  window.addEventListener('pageshow', () => {
+    if (searchInput?.value) applyFilters();
+  });
 
   runHealthChecks();
 })();

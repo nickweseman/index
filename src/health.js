@@ -1,3 +1,4 @@
+import { MAX_CONCURRENT_PROBES, mapWithConcurrency } from './concurrency.js';
 import { isValidHost } from './names.js';
 
 export const HEALTH_TIMEOUT_MS = 3000;
@@ -118,23 +119,22 @@ export async function handleHealthCheck(request, env, fetchFn) {
     });
   }
 
-  const entries = await Promise.all(
-    targets.map(async ({ host, dashboard, mcp }) => {
-      const [dashResult, mcpResult] = await Promise.all([
-        dashboard ? checkDashboard(host, env, fetchFn) : Promise.resolve(null),
-        mcp ? checkMcp(host, fetchFn) : Promise.resolve(null),
-      ]);
-      const result = {};
-      if (dashResult) result.dashboard = dashResult;
-      if (mcpResult) result.mcp = mcpResult;
-      return [host, result];
-    }),
-  );
+  const results = Object.fromEntries(targets.map(({ host }) => [host, {}]));
+  const probes = [];
+  for (const { host, dashboard, mcp } of targets) {
+    if (dashboard) probes.push({ host, kind: 'dashboard' });
+    if (mcp) probes.push({ host, kind: 'mcp' });
+  }
+
+  await mapWithConcurrency(probes, MAX_CONCURRENT_PROBES, async ({ host, kind }) => {
+    results[host][kind] =
+      kind === 'dashboard' ? await checkDashboard(host, env, fetchFn) : await checkMcp(host, fetchFn);
+  });
 
   return jsonResponse({
     ok: true,
     hasServiceToken: Boolean(serviceTokenHeaders(env)),
     checkedAt: new Date().toISOString(),
-    results: Object.fromEntries(entries),
+    results,
   });
 }
