@@ -47,64 +47,20 @@ All tests run locally with `node --test` and require no network access.
 
 **Why Access-only hosts are unmonitorable:** An unauthenticated `GET /` against a Cloudflare Access-protected host returns an edge `302` redirect to the Access login page even when the origin server is completely offline. Because origin liveness is indistinguishable from an Access redirect, those hosts **never generate alerts** and are listed in every cron run's structured JSON log under `"unmonitorable"`. To monitor them, configure the `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` Worker secrets and attach the reusable `Index health check` Service Auth policy to each whole-host Access app.
 
-### Deploying `workers/watchdog`
+### Deploying
 
-1. **Authenticate Wrangler** (if not already logged in):
+**A push to `master` is the whole deploy**, for both the index page (Cloudflare Pages) and the watchdog (Cloudflare
+Workers Builds, which runs `npx wrangler deploy --config workers/watchdog/wrangler.jsonc`). Nobody runs a deploy command,
+so never list one as a step to finish a task.
 
-   ```bash
-   npx wrangler login
-   ```
-
-2. **Choose or create a KV namespace** (either reuse the existing `index-names` KV namespace ID — safe because watchdog uses key `watchdog:state` — or create a dedicated namespace):
-
-   ```bash
-   npx wrangler kv namespace list
-   # Or create a dedicated namespace:
-   # npx wrangler kv namespace create index-watchdog-state
-   ```
-
-   Replace `REPLACE_WITH_KV_NAMESPACE_ID` in `workers/watchdog/wrangler.jsonc` with your KV namespace ID locally before deploying (do not commit account-specific IDs to a public repo).
-
-3. **Dry-run bundle check** (verifies config and relative imports from `src/`):
-
-   ```bash
-   npx wrangler deploy --dry-run --config workers/watchdog/wrangler.jsonc
-   ```
-
-4. **Deploy the Worker:**
-
-   ```bash
-   npx wrangler deploy --config workers/watchdog/wrangler.jsonc
-   ```
-
-5. **Set required Worker secrets** (each command prompts securely for the value; never pass secrets on the command line or commit them):
-
-   ```bash
-   npx wrangler secret put CF_API_TOKEN --config workers/watchdog/wrangler.jsonc
-   npx wrangler secret put CF_ACCOUNT_ID --config workers/watchdog/wrangler.jsonc
-   npx wrangler secret put CF_ZONE_ID --config workers/watchdog/wrangler.jsonc
-   npx wrangler secret put SITE_HOST --config workers/watchdog/wrangler.jsonc
-   npx wrangler secret put ALERT_TO_EMAIL --config workers/watchdog/wrangler.jsonc
-   ```
-
-   Optional secrets (set if applicable):
-
-   ```bash
-   # Comma-separated MCP-only subdomains (same value as Pages MCP_ONLY):
-   npx wrangler secret put MCP_ONLY --config workers/watchdog/wrangler.jsonc
-
-   # Optional: enable real origin checks on Access-protected dashboards:
-   npx wrangler secret put CF_ACCESS_CLIENT_ID --config workers/watchdog/wrangler.jsonc
-   npx wrangler secret put CF_ACCESS_CLIENT_SECRET --config workers/watchdog/wrangler.jsonc
-   ```
-
-6. **Verify live cron execution logs:**
-
-   ```bash
-   npx wrangler tail --config workers/watchdog/wrangler.jsonc
-   ```
-
-   Wait for the next 5-minute tick and confirm the structured JSON log (`"event":"watchdog_run"`) lists the expected `totalHosts`, `upCount`, `downCount`, and `unmonitorable` array.
+- The watchdog builds on every push, because it bundles code from `src/`.
+- Build settings live in Cloudflare (`index-watchdog` -> Settings -> Builds), not in this repo.
+- The KV namespace is bound to the Worker in Cloudflare. The config has no `id`, and each deploy keeps the existing one.
+- Secrets are one-time setup in Cloudflare (`index-watchdog` -> Settings -> Variables and Secrets) and survive deploys.
+  Required: `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `SITE_HOST`, `ALERT_TO_EMAIL`. Optional: `MCP_ONLY` (same value
+  as the Pages variable), and `CF_ACCESS_CLIENT_ID` + `CF_ACCESS_CLIENT_SECRET` for real checks of Access-only dashboards.
+- To check a run, open the Worker's logs and look for `"event":"watchdog_run"`, logged every 5 minutes.
+- To check that a change bundles: `npx wrangler deploy --dry-run --config workers/watchdog/wrangler.jsonc`.
 
 ### Deliberate End-to-End Test Alert (and Cleanup)
 

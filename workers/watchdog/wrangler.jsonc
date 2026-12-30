@@ -18,10 +18,9 @@
   },
   "kv_namespaces": [
     {
-      // Bind either the existing index-names KV namespace or a dedicated namespace.
-      // Watchdog stores state under "watchdog:state" and never touches "custom-names".
-      "binding": "WATCHDOG_KV",
-      "id": "REPLACE_WITH_KV_NAMESPACE_ID"
+      // No id on purpose (public repo): a deploy keeps the namespace already bound to the Worker,
+      // which is the index page's. Watchdog uses only "watchdog:state", never "custom-names".
+      "binding": "WATCHDOG_KV"
     }
   ],
   "send_email": [
