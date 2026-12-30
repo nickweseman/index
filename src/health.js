@@ -33,18 +33,22 @@ function serviceTokenHeaders(env) {
   };
 }
 
+export function hasServiceToken(env) {
+  return Boolean(serviceTokenHeaders(env));
+}
+
 function errorDetail(err) {
   if (err?.name === 'TimeoutError' || err?.name === 'AbortError') return 'Timed out';
   return 'Unreachable';
 }
 
-export async function checkDashboard(host, env, fetchFn) {
+export async function checkDashboard(host, env, fetchFn, timeoutMs = HEALTH_TIMEOUT_MS) {
   try {
     const headers = serviceTokenHeaders(env);
     const init = {
       method: 'GET',
       redirect: 'manual',
-      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
       ...(headers ? { headers } : {}),
     };
     const res = await fetchFn(`https://${host}/`, init);
@@ -62,12 +66,12 @@ export async function checkDashboard(host, env, fetchFn) {
   }
 }
 
-export async function checkMcp(host, fetchFn) {
+export async function checkMcp(host, fetchFn, timeoutMs = HEALTH_TIMEOUT_MS) {
   try {
     const res = await fetchFn(`https://${host}/mcp`, {
       method: 'POST',
       redirect: 'manual',
-      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     res.body?.cancel?.().catch(() => {});
 

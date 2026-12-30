@@ -4,7 +4,7 @@ import { readCustomNames } from './names.js';
 const API = 'https://api.cloudflare.com/client/v4';
 const SITE_TIMEOUT_MS = 2500;
 
-async function listAll(path, token, fetchFn) {
+export async function listAll(path, token, fetchFn) {
   const items = [];
   for (let page = 1; ; page++) {
     const sep = path.includes('?') ? '&' : '?';
