@@ -3,7 +3,7 @@
 A private index page that links to every web app on the owner's subdomains and finds new ones by itself. Cloudflare
 Pages with Pages Functions; no framework and no dependencies.
 
-## Status (as of 2026-12-28)
+## Status (as of 2026-12-30)
 
 - Phase 1 (`5fe5a7f`, `f86f67c`), Dashboards / MCP only split (`7f24831`), and MCP marks with 7-day AI app names
   (`8d72d8d`) are live.
@@ -24,18 +24,21 @@ Pages with Pages Functions; no framework and no dependencies.
   red `Down`, or hollow slate ring `Behind Cloudflare Access`); Dashboard+MCP cards also show an independent MCP status
   dot inside the `MCP` badge. When any app is down, a dynamic `Down (N)` filter chip and top-bar down count appear.
   Cloudflare Access Service Token (`index-health-check` via reusable Service Auth policy `Index health check`) is
-  attached to all 13 whole-host private dashboard Access apps and configured in Pages production secrets
+  attached to all 15 whole-host private dashboard Access apps (two newest added 2026-12-30) and configured in Pages production secrets
   (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`), so both public and Access-protected dashboards get real origin
   checks.
 - CSP in `src/handle.js` permits `script-src 'self'`, `manifest-src 'self'`, and `connect-src 'self'` (no inline
   scripts); `public/app.js` is cache-busted with `?v=<build>` so deploys never serve stale JS.
-- Tests: 21 pass (`npm test`); `npm run build` succeeds.
+- Analytics retry (2026-12-30): a failed AI app query is tried once more before the page shows the "did not say which AI
+  apps" note. Likely cause of the note the owner saw: a cold query measured 4.3 seconds against the 5 second limit, and
+  repeats took about 0.3 seconds. The original error was not captured, so the cause is inferred.
+- Tests: 22 pass (`npm test`); `npm run build` succeeds.
 - Verified 2026-12-28 (unit tests): dashboard up/down/timeout/Access-redirect classification, Service Token header
   forwarding (never leaking `CF_API_TOKEN`), unauthenticated MCP `401 Bearer` vs `502`/timeout health checks, and
   `/api/health` host/CSRF validation.
 - Verified 2026-12-28 (live): owner confirmed deployed health checks (public + Access-protected dashboards via Service
   Token and MCP checks) look good on the live site after redeploy (`d3858e75`).
-- Not verified: live inline rename/reset in iPad Safari (light/dark mode) and a new subdomain appearing on the live
+- Not verified: green dots on the two newest private dashboards (policy attached 2026-12-30, owner to confirm); live inline rename/reset in iPad Safari (light/dark mode) and a new subdomain appearing on the live
   site (unit test only).
 
 ## Where work picks up next
@@ -82,7 +85,7 @@ index can probe its origin.
 - An AI app that sends a generic user agent (such as `python-httpx`) cannot be told apart from a script, so it is not shown.
 - The `POST /mcp` check carries no token or body and is skipped when Access already shows MCP. A site that does not answer
   within 2.5 seconds, and has no Access app for `/mcp`, is shown without the mark for that page load.
-- If the analytics query fails (5 second limit), the page still lists every app, with a note in place of the AI app names.
+- If the analytics query fails twice (5 second limit each, so up to 10 seconds of waiting), the page still lists every app, with a note in place of the AI app names.
 
 ## Rules (do not regress)
 

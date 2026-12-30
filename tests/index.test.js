@@ -176,6 +176,30 @@ test('analytics failure keeps the list and says AI apps are missing', async () =
   assert.match(html, />One</);
 });
 
+test('a single analytics timeout is retried once, and a lasting failure stops after two tries', async () => {
+  const run = async (failures) => {
+    let calls = 0;
+    const inner = fakeFetch({
+      dns: [[rec('one.example.com')]],
+      access: [[{ name: 'x', destinations: [{ uri: 'one.example.com/mcp' }] }]],
+      llms: [['one.example.com', 'Claude-User']],
+    });
+    const fetchFn = async (url, init) => {
+      if (url.endsWith('/graphql') && ++calls <= failures) throw new DOMException('timed out', 'TimeoutError');
+      return inner(url, init);
+    };
+    const html = await (await handle(env, fetchFn, 'b')).text();
+    return { calls, html };
+  };
+  const once = await run(1);
+  assert.equal(once.calls, 2);
+  assert.match(once.html, /badge-llm"[^>]*>Claude/);
+  assert.doesNotMatch(once.html, /did not say which AI apps/);
+  const lasting = await run(Infinity);
+  assert.equal(lasting.calls, 2);
+  assert.match(lasting.html, /did not say which AI apps/);
+});
+
 test('CSP permits self script and connect-src and cache-busts app.js with the build sha', async () => {
   const res = await handle(env, fakeFetch({ dns: [[rec('one.example.com')]] }), 'abc1234');
   const csp = res.headers.get('content-security-policy');
