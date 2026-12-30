@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { CUSTOM_NAMES_KEY } from '../src/names.js';
 import workerEntry from '../workers/watchdog/index.js';
@@ -635,4 +637,190 @@ test('6-connection cap: hanging hosts do not starve or falsely fail healthy host
   assert.equal(mailer.sent[0].subject, '[Watchdog] 8 apps down: hang0.example.com (+7 more)');
   assert.doesNotMatch(mailer.sent[0].text, /ok-dash\.example\.com|ok-mcp\.example\.com/);
   assert.doesNotMatch(mailer.sent[0].html, /ok-dash\.example\.com|ok-mcp\.example\.com/);
+});
+
+function createPersistentFileKv(filePath, initial = {}) {
+  writeFileSync(filePath, JSON.stringify(initial), 'utf8');
+  let puts = 0;
+  return {
+    async get(key, type) {
+      const data = JSON.parse(readFileSync(filePath, 'utf8'));
+      const value = data[key];
+      if (value == null) return null;
+      return type === 'json' ? JSON.parse(value) : value;
+    },
+    async put(key, value) {
+      puts += 1;
+      const data = JSON.parse(readFileSync(filePath, 'utf8'));
+      data[key] = String(value);
+      writeFileSync(filePath, JSON.stringify(data), 'utf8');
+    },
+    readDiskRaw(key) {
+      const data = JSON.parse(readFileSync(filePath, 'utf8'));
+      return data[key];
+    },
+    get putCount() {
+      return puts;
+    },
+  };
+}
+
+test('synthetic end-to-end via Worker scheduled(): KV persistence across ticks, 3-failure down alert, and recovery', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'watchdog-kv-'));
+  const kvFile = join(dir, 'kv.json');
+  const kv = createPersistentFileKv(kvFile, {
+    [CUSTOM_NAMES_KEY]: JSON.stringify({ 'healthy.example.com': 'Healthy App' }),
+  });
+  const mailer = createMailer();
+  const capturedLogs = [];
+
+  let testHostStatus = 522;
+  const { fetchFn } = createFetch({
+    dns: [[rec('healthy.example.com'), rec('watchdog-test.example.com', { type: 'A' })]],
+    responses: {
+      'healthy.example.com/': okDashboard,
+      'watchdog-test.example.com/': () =>
+        testHostStatus === 200 ? okDashboard() : new Response('Connection timed out', { status: 522 }),
+    },
+  });
+
+  const origFetch = globalThis.fetch;
+  const origLog = console.log;
+  globalThis.fetch = fetchFn;
+  console.log = (msg) => capturedLogs.push(String(msg));
+
+  try {
+    // Tick 1 (0m): 1st failure persisted to disk KV, no email
+    await workerEntry.scheduled({ scheduledTime: BASE_TIME }, makeEnv({ kv, mailer }));
+    assert.equal(mailer.sent.length, 0);
+    let persisted = JSON.parse(kv.readDiskRaw(WATCHDOG_STATE_KEY));
+    assert.equal(persisted.targets['watchdog-test.example.com'].consecutiveFailures, 1);
+    assert.equal(persisted.targets['watchdog-test.example.com'].firstFailedAt, BASE_TIME);
+    assert.equal(persisted.targets['watchdog-test.example.com'].alertedAt, null);
+
+    // Tick 2 (+5m): 2nd failure reads prior state from disk KV and increments to 2, no email
+    await workerEntry.scheduled({ scheduledTime: BASE_TIME + 5 * MIN }, makeEnv({ kv, mailer }));
+    assert.equal(mailer.sent.length, 0);
+    persisted = JSON.parse(kv.readDiskRaw(WATCHDOG_STATE_KEY));
+    assert.equal(persisted.targets['watchdog-test.example.com'].consecutiveFailures, 2);
+    assert.equal(persisted.targets['watchdog-test.example.com'].firstFailedAt, BASE_TIME);
+    assert.equal(persisted.targets['watchdog-test.example.com'].alertedAt, null);
+
+    // Tick 3 (+10m): 3rd consecutive failure sends down-alert email and persists alertedAt
+    await workerEntry.scheduled({ scheduledTime: BASE_TIME + 10 * MIN }, makeEnv({ kv, mailer }));
+    assert.equal(mailer.sent.length, 1);
+    assert.equal(mailer.sent[0].from.email, DEFAULT_FROM_EMAIL);
+    assert.equal(mailer.sent[0].to, 'owner@example.com');
+    assert.equal(mailer.sent[0].subject, '[Watchdog] 1 app down: watchdog-test.example.com');
+    assert.match(mailer.sent[0].text, /watchdog-test\.example\.com.*HTTP 522.*3 consecutive failures/);
+    persisted = JSON.parse(kv.readDiskRaw(WATCHDOG_STATE_KEY));
+    assert.equal(persisted.targets['watchdog-test.example.com'].consecutiveFailures, 3);
+    assert.equal(persisted.targets['watchdog-test.example.com'].alertedAt, BASE_TIME + 10 * MIN);
+    assert.equal(persisted.targets['watchdog-test.example.com'].lastAlertedAt, BASE_TIME + 10 * MIN);
+
+    // Tick 4 (+15m): host recovers -> recovery email sent with downtime duration, KV cleared
+    testHostStatus = 200;
+    await workerEntry.scheduled({ scheduledTime: BASE_TIME + 15 * MIN }, makeEnv({ kv, mailer }));
+    assert.equal(mailer.sent.length, 2);
+    assert.equal(mailer.sent[1].subject, '[Watchdog] 1 app recovered: watchdog-test.example.com');
+    assert.match(mailer.sent[1].text, /watchdog-test\.example\.com.*downtime 15m/);
+    persisted = JSON.parse(kv.readDiskRaw(WATCHDOG_STATE_KEY));
+    assert.deepEqual(persisted, { version: 1, targets: {} });
+
+    // Tick 5 (+20m): stays healthy -> zero extra emails and zero redundant KV writes
+    const putsAfterRecovery = kv.putCount;
+    await workerEntry.scheduled({ scheduledTime: BASE_TIME + 20 * MIN }, makeEnv({ kv, mailer }));
+    assert.equal(mailer.sent.length, 2);
+    assert.equal(kv.putCount, putsAfterRecovery);
+
+    // custom-names key in the same KV namespace was never touched
+    assert.equal(kv.readDiskRaw(CUSTOM_NAMES_KEY), JSON.stringify({ 'healthy.example.com': 'Healthy App' }));
+
+    // Every tick emitted a structured watchdog_run JSON log
+    const runLogs = capturedLogs.map((line) => JSON.parse(line));
+    assert.equal(runLogs.length, 5);
+    assert.ok(runLogs.every((entry) => entry.event === 'watchdog_run'));
+    assert.equal(runLogs[2].actions.outageEmailSent, true);
+    assert.equal(runLogs[3].actions.recoveryEmailSent, true);
+    assert.equal(runLogs[4].actions.stateWritten, false);
+  } finally {
+    globalThis.fetch = origFetch;
+    console.log = origLog;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('synthetic end-to-end via Worker scheduled(): DNS removal prunes alerted and pending hosts from KV without spurious recovery email', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'watchdog-prune-'));
+  const kvFile = join(dir, 'kv.json');
+  const kv = createPersistentFileKv(kvFile, {
+    [CUSTOM_NAMES_KEY]: JSON.stringify({ 'healthy.example.com': 'Healthy App' }),
+  });
+  const mailer = createMailer();
+  const capturedLogs = [];
+
+  let dnsRecords = [rec('healthy.example.com'), rec('watchdog-test.example.com', { type: 'A' })];
+  const fetchFn = async (url, init = {}) => {
+    const u = new URL(url);
+    if (u.host === 'api.cloudflare.com') {
+      assert.equal(init.headers?.Authorization, 'Bearer secret-api-token');
+      return apiPage(u.pathname.endsWith('/dns_records') ? dnsRecords : [], 1);
+    }
+    if (u.host === 'healthy.example.com') return okDashboard();
+    if (u.host === 'watchdog-test.example.com' || u.host === 'ephemeral.example.com') {
+      return new Response('Connection timed out', { status: 522 });
+    }
+    throw new Error(`Unexpected fetch to ${url}`);
+  };
+
+  const origFetch = globalThis.fetch;
+  const origLog = console.log;
+  globalThis.fetch = fetchFn;
+  console.log = (msg) => capturedLogs.push(String(msg));
+
+  try {
+    // Ticks 1-2: watchdog-test accumulates 2 failures in persistent KV
+    await workerEntry.scheduled({ scheduledTime: BASE_TIME }, makeEnv({ kv, mailer }));
+    await workerEntry.scheduled({ scheduledTime: BASE_TIME + 5 * MIN }, makeEnv({ kv, mailer }));
+    assert.equal(mailer.sent.length, 0);
+
+    // Tick 3: watchdog-test hits 3rd failure (alert sent); ephemeral fails 1st time (pending)
+    dnsRecords = [
+      rec('healthy.example.com'),
+      rec('watchdog-test.example.com', { type: 'A' }),
+      rec('ephemeral.example.com', { type: 'A' }),
+    ];
+    await workerEntry.scheduled({ scheduledTime: BASE_TIME + 10 * MIN }, makeEnv({ kv, mailer }));
+    assert.equal(mailer.sent.length, 1);
+    assert.equal(mailer.sent[0].subject, '[Watchdog] 1 app down: watchdog-test.example.com');
+    let persisted = JSON.parse(kv.readDiskRaw(WATCHDOG_STATE_KEY));
+    assert.equal(persisted.targets['watchdog-test.example.com'].consecutiveFailures, 3);
+    assert.equal(persisted.targets['ephemeral.example.com'].consecutiveFailures, 1);
+
+    // Tick 4: both temporary DNS records are deleted -> pruned from KV, no spurious recovery email
+    dnsRecords = [rec('healthy.example.com')];
+    await workerEntry.scheduled({ scheduledTime: BASE_TIME + 15 * MIN }, makeEnv({ kv, mailer }));
+    assert.equal(mailer.sent.length, 1, 'deleting a DNS record must not send a spurious recovery email');
+    persisted = JSON.parse(kv.readDiskRaw(WATCHDOG_STATE_KEY));
+    assert.deepEqual(persisted, { version: 1, targets: {} });
+
+    // Tick 5: subsequent healthy tick writes nothing to KV
+    const putsAfterPrune = kv.putCount;
+    await workerEntry.scheduled({ scheduledTime: BASE_TIME + 20 * MIN }, makeEnv({ kv, mailer }));
+    assert.equal(mailer.sent.length, 1);
+    assert.equal(kv.putCount, putsAfterPrune);
+    assert.equal(kv.readDiskRaw(CUSTOM_NAMES_KEY), JSON.stringify({ 'healthy.example.com': 'Healthy App' }));
+
+    const runLogs = capturedLogs.map((line) => JSON.parse(line));
+    assert.equal(runLogs[3].totalHosts, 1);
+    assert.equal(runLogs[3].upCount, 1);
+    assert.equal(runLogs[3].downCount, 0);
+    assert.equal(runLogs[3].actions.recoveryEmailSent, false);
+    assert.equal(runLogs[3].actions.stateWritten, true);
+    assert.equal(runLogs[4].actions.stateWritten, false);
+  } finally {
+    globalThis.fetch = origFetch;
+    console.log = origLog;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
