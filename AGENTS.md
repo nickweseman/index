@@ -24,12 +24,12 @@ Pages with Pages Functions; no framework and no dependencies.
   red `Down`, or hollow slate ring `Behind Cloudflare Access`); Dashboard+MCP cards also show an independent MCP status
   dot inside the `MCP` badge. When any app is down, a dynamic `Down (N)` filter chip and top-bar down count appear.
   Cloudflare Access Service Token (`index-health-check` via reusable Service Auth policy `Index health check`) is
-  attached to all 15 whole-host private dashboard Access apps (two newest added 2026-12-30) and configured in Pages production secrets
-  (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`), so both public and Access-protected dashboards get real origin
-  checks.
+  attached to all 15 whole-host private dashboard Access apps (two newest added 2026-12-30) and configured in Pages
+  production secrets (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`), so both public and Access-protected dashboards
+  get real origin checks.
 - CSP in `src/handle.js` permits `script-src 'self'`, `manifest-src 'self'`, and `connect-src 'self'` (no inline
   scripts); `public/app.js` is cache-busted with `?v=<build>` so deploys never serve stale JS.
-- Analytics retry (2026-12-30): a failed AI app query is tried once more before the page shows the "did not say which AI
+- Analytics retry (`0cd3527`, deployed 2026-12-30): a failed AI app query is tried once more before the page shows the "did not say which AI
   apps" note. Likely cause of the note the owner saw: a cold query measured 4.3 seconds against the 5 second limit, and
   repeats took about 0.3 seconds. The original error was not captured, so the cause is inferred.
 - Tests: 22 pass (`npm test`); `npm run build` succeeds.
@@ -38,15 +38,18 @@ Pages with Pages Functions; no framework and no dependencies.
   `/api/health` host/CSRF validation.
 - Verified 2026-12-28 (live): owner confirmed deployed health checks (public + Access-protected dashboards via Service
   Token and MCP checks) look good on the live site after redeploy (`d3858e75`).
-- Not verified: green dots on the two newest private dashboards (policy attached 2026-12-30, owner to confirm); live inline rename/reset in iPad Safari (light/dark mode) and a new subdomain appearing on the live
-  site (unit test only).
+- Verified 2026-12-30 (live): owner confirmed the index looks right after the deploy and after the policy was attached to
+  the two newest private dashboards, which the index had listed by itself.
+- Not verified: live inline rename/reset in iPad Safari (light/dark mode), and the retry against a real analytics timeout
+  (unit test only).
 
 ## Where work picks up next
 
 All planned features are live and verified on desktop. If any follow-up is wanted later, verify iPad Safari (light/dark
-mode, inline rename/reset, health dots) or add new features as requested. When adding a new private Access-protected
-dashboard in the future, attach the reusable `Index health check` Service Auth policy alongside `Nick only` so the
-index can probe its origin.
+mode, inline rename/reset, health dots) or add new features as requested. Every new private Access-protected
+dashboard needs the reusable `Index health check` Service Auth policy alongside `Nick only`, or its dot stays a hollow
+ring. Since 2026-12-30 the owner's global agent rules tell the agent building the app to attach it. If a new app still
+shows a hollow ring, check that policy first.
 
 ## Layout
 
@@ -85,7 +88,8 @@ index can probe its origin.
 - An AI app that sends a generic user agent (such as `python-httpx`) cannot be told apart from a script, so it is not shown.
 - The `POST /mcp` check carries no token or body and is skipped when Access already shows MCP. A site that does not answer
   within 2.5 seconds, and has no Access app for `/mcp`, is shown without the mark for that page load.
-- If the analytics query fails twice (5 second limit each, so up to 10 seconds of waiting), the page still lists every app, with a note in place of the AI app names.
+- If the analytics query fails twice (5 second limit each, so up to 10 seconds of waiting), the page still lists every
+  app, with a note in place of the AI app names.
 
 ## Rules (do not regress)
 
@@ -156,3 +160,7 @@ index can probe its origin.
   status dots on cards and MCP badges plus a dynamic `Down (N)` filter chip. Configured `index-health-check` Service
   Token and reusable `Index health check` Service Auth policy across all 13 whole-host private dashboard Access apps,
   redeployed, and verified live with the owner.
+- 2026-12-30: the owner saw the "did not say which AI apps" note and hollow rings on two new private apps. Added one retry
+  to the analytics query (`0cd3527`; `src/llms.js`, `tests/index.test.js`) and attached `Index health check` to both apps
+  through the Cloudflare API, reading each app before and after to confirm that only its policies changed. The policy rule
+  had only been written in this file, so agents on other projects missed it; it is now in the global agent rules.
