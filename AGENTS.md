@@ -7,7 +7,9 @@ Pages with Pages Functions; no framework and no dependencies.
 
 - **Unified search** (`src/search/`, `/mcp`, `/search`): federated `search_all` and `list_sources` MCP tools with bearer and
   OAuth 2.1. Design, secret names, privacy decisions and limits: `README.md` -> Search. Live state and gaps: "Where work picks
-  up next".
+  up next". Live since 2027-01-01 (`5dd4396`, PR 5). Checked from outside: `/`, `/search`, `/api/search`, `/oauth/authorize` and
+  every `pages.dev` path give a 302 to Access; `/mcp` without a token gives 401 with `resource_metadata`; the discovery
+  documents, `/oauth/token` and `/oauth/register` answer. OAuth was tested end to end in unit tests only.
 - Phase 1 (`5fe5a7f`, `f86f67c`), Dashboards / MCP only split (`7f24831`), and MCP marks with 7-day AI app names
   (`8d72d8d`) are live.
 - UI redesign shipped (`e5210f1`): modern launchpad card grid, neutral slate light/dark palette (`prefers-color-scheme`),
