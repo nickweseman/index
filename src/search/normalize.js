@@ -60,13 +60,13 @@ function findRows(value, depth = 0) {
   return lists.find((l) => l.length) ?? lists[0] ?? null;
 }
 
-function parseLines(text, { from, until, line }) {
+function parseLines(text, { from = '', until, line, split = '\n' }) {
   const start = text.indexOf(from);
   if (start < 0) return [];
   const rest = text.slice(start + from.length).replace(/\r/g, '');
-  const end = rest.indexOf(until);
+  const end = until ? rest.indexOf(until) : -1;
   return (end < 0 ? rest : rest.slice(0, end))
-    .split('\n')
+    .split(split)
     .map((l) => line.exec(l.trim())?.groups)
     .filter(Boolean)
     .map((g) => ({ ...g }));
@@ -79,7 +79,10 @@ export function rowsOf(payload, call) {
     if (!payload.trim() || /^\W*(no|none|nothing|0)\b/i.test(payload)) return [];
     throw new SourceError('error', 'it answered in a format this adapter cannot read');
   }
-  if (call.items === '*') {
+  if (Array.isArray(call.items)) {
+    const lists = call.items.map((key) => payload?.[key]).filter(Array.isArray);
+    if (lists.length) return lists.flat().filter(isRow);
+  } else if (call.items === '*') {
     const rows = findRows(payload);
     if (rows) return rows.filter(isRow);
   } else {
@@ -142,7 +145,7 @@ export function toRecord(row, root, call, timeZone) {
     date: map.date ? toDate(readPath(row, root, map.date), timeZone) : null,
     amount: amount == null ? null : money(amount),
     context: readPath(row, root, map.context),
-    text: [...new Set((map.text ?? []).map((spec) => readPath(row, root, spec)).filter(Boolean))].join(' · '),
+    text: [...new Set([...(map.text ?? []).map((spec) => readPath(row, root, spec)), call.note].filter(Boolean))].join(' · '),
     link: httpsLink(row, call.linkField) ?? linkFor(call.link, row),
   };
 }

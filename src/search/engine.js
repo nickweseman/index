@@ -14,6 +14,10 @@ const TOOLS_KEY = 'search:tools';
 const HOSTS_TTL_MS = 10 * 60 * 1000;
 const TOOLS_TTL_MS = 6 * 60 * 60 * 1000;
 const CALLS_PER_SOURCE = 3;
+/** A source that takes one word at a time gets this many calls, or fewer when many sources share the request limit. */
+const MAX_WORDS = 3;
+const MAX_WORDS_WIDE = 2;
+const WIDE = 10;
 /** Workers Free allows 50 outgoing requests per invocation. Sources over the budget are reported, not dropped. */
 export const REQUEST_BUDGET = 46;
 
@@ -105,7 +109,7 @@ async function explain(err, source, fetchFn, timeoutMs) {
   return { status, reason };
 }
 
-function requestsFor(call, plan) {
+function requestsFor(call, plan, maxWords) {
   const args = { ...call.args };
   if (call.after && plan.after) args[call.after] = plan.after;
   if (call.before && plan.before) args[call.before] = plan.before;
@@ -113,23 +117,25 @@ function requestsFor(call, plan) {
     const extra = call.echo ? plan.identifiers.map((q) => ({ args: { ...args, [call.query]: q }, hit: q })) : [];
     return [{ args }, ...extra];
   }
-  const words = queriesFor(plan, call.max ?? 3);
+  const max = call.max ?? maxWords;
+  const words = queriesFor(plan, max);
   const phrase = plan.terms.join(' ');
-  const queries = call.phrase && plan.terms.length > 1 ? [phrase, ...words].slice(0, call.max ?? 3) : words;
+  const queries = call.phrase && plan.terms.length > 1 ? [phrase, ...words].slice(0, max) : words;
   return queries.map((q) => ({ args: { ...args, [call.query]: q } }));
 }
 
 /** Runs one adapter. Returns records, best first, and what could not be read. */
-export async function runAdapter(adapter, { client, tools, plan, timeZone }) {
+export async function runAdapter(adapter, { client, tools, plan, timeZone, maxWords = MAX_WORDS }) {
   const toolOf = (name) => tools.find((t) => t.name === name);
-  const calls = adapter.calls.filter((c) => !plan.types.length || plan.types.includes(c.type));
+  const asked = (c) => (plan.types.length ? plan.types.includes(c.type) : !c.when || c.when.test(plan.text));
+  const calls = adapter.calls.filter(asked);
   let scopes = [{}];
   if (adapter.forEach) {
     const { tool, items, id, arg } = adapter.forEach;
     const rows = rowsOf(payloadOf(await client.callTool(toolOf(tool), {})), { items });
     scopes = rows.filter((r) => r[id] != null).map((r) => ({ [arg]: r[id] }));
   }
-  const jobs = scopes.flatMap((scope) => calls.flatMap((call) => requestsFor(call, plan).map((r) => ({ call, hit: r.hit, args: { ...r.args, ...scope } }))));
+  const jobs = scopes.flatMap((scope) => calls.flatMap((call) => requestsFor(call, plan, maxWords).map((r) => ({ call, hit: r.hit, args: { ...r.args, ...scope } }))));
 
   const found = new Map();
   const failures = [];
@@ -138,7 +144,7 @@ export async function runAdapter(adapter, { client, tools, plan, timeZone }) {
   await mapWithConcurrency(jobs, CALLS_PER_SOURCE, async ({ call, args, hit }) => {
     try {
       const root = payloadOf(await client.callTool(toolOf(call.tool), args));
-      const rows = rowsOf(root, call);
+      const rows = !call.only || call.only(root) ? rowsOf(root, call) : [];
       if (args.limit && rows.length >= args.limit) capped = true;
       for (const row of rows) {
         const record = rank(toRecord(row, root, call, timeZone), plan, `${adapter.words} ${call.words ?? ''}`);
@@ -168,7 +174,7 @@ export async function runAdapter(adapter, { client, tools, plan, timeZone }) {
 
 const withoutToken = (source) => (source.tokenError ? { status: 'error', reason: 'its saved token could not be read' } : { status: 'no_token', reason: 'no token saved' });
 
-async function searchSource(source, meta, plan, fetchFn, { timeoutMs, timeZone }) {
+async function searchSource(source, meta, plan, fetchFn, { timeoutMs, timeZone, maxWords }) {
   const started = Date.now();
   const base = { sub: source.sub, name: source.name, home: source.home ?? null, results: [] };
   const done = (extra) => ({ ...base, ms: Date.now() - started, ...extra });
@@ -177,10 +183,11 @@ async function searchSource(source, meta, plan, fetchFn, { timeoutMs, timeZone }
   try {
     if (!meta) meta = fresh = await inspect(source, fetchFn, timeoutMs);
     const adapter = pickAdapter(meta.tools);
+    if (adapter?.slow) timeoutMs *= 2;
     if (!adapter) return done({ status: 'no_search_tool', reason: 'it has no search tool', fresh });
     if (plan.types.length && !adapter.calls.some((c) => plan.types.includes(c.type))) return done({ status: 'filtered', fresh });
     const client = createClient({ url: source.url, token: source.token, fetchFn, stateless: meta.stateless, signal: AbortSignal.timeout(timeoutMs) });
-    const { results, undated, capped, failures } = await runAdapter(adapter, { client, tools: meta.tools, plan, timeZone });
+    const { results, undated, capped, failures } = await runAdapter(adapter, { client, tools: meta.tools, plan, timeZone, maxWords });
     const partial = failures.length ? await explain(failures[0], source, fetchFn, timeoutMs) : null;
     return done({
       status: partial ? 'partial' : 'ok',
@@ -205,7 +212,7 @@ export async function searchAll(ctx, plan, { timeoutMs = SOURCE_TIMEOUT_MS } = {
   const unknown = plan.sources.filter((w) => !all.some((s) => matchesSource(s, w)));
   const metas = (await readKv(ctx.env.NAMES, TOOLS_KEY)) ?? {};
   const sources = await mapWithConcurrency(selected, MAX_CONCURRENT_PROBES, (s) =>
-    searchSource(s, metas[s.sub], plan, fetchFn, { timeoutMs, timeZone: ctx.env.TIME_ZONE || 'America/Chicago' }),
+    searchSource(s, metas[s.sub], plan, fetchFn, { timeoutMs, timeZone: ctx.env.TIME_ZONE || 'America/Chicago', maxWords: selected.length > WIDE ? MAX_WORDS_WIDE : MAX_WORDS }),
   );
 
   const learned = {};
@@ -213,7 +220,8 @@ export async function searchAll(ctx, plan, { timeoutMs = SOURCE_TIMEOUT_MS } = {
     if (s.fresh) learned[s.sub] = s.fresh;
     delete s.fresh;
   }
-  const stale = selected.filter((s) => s.token && metas[s.sub] && Date.now() - metas[s.sub].at > TOOLS_TTL_MS).slice(0, 3);
+  // Oldest first: a wide search leaves only a few requests for this
+  const stale = selected.filter((s) => s.token && metas[s.sub] && Date.now() - metas[s.sub].at > TOOLS_TTL_MS).sort((a, b) => metas[a.sub].at - metas[b.sub].at).slice(0, 3);
   if (Object.keys(learned).length || stale.length) {
     ctx.waitUntil(
       (async () => {

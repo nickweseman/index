@@ -16,21 +16,52 @@
 
 export const TYPES = [
   'transaction', 'email', 'task', 'service', 'watch', 'maintenance', 'asset', 'purchase', 'document', 'subscription',
-  'exercise', 'workout', 'food', 'grocery', 'other',
+  'exercise', 'workout', 'food', 'grocery', 'account', 'recurring', 'rule', 'budget', 'goal', 'finding', 'gym', 'meal', 'cart',
+  'claim', 'device', 'group', 'schedule', 'activity', 'other',
 ];
 
 export const ADAPTERS = [
   {
     id: 'transactions',
     requires: ['search_transactions'],
-    words: 'transaction charge cost spend payment paid',
+    words: '',
+    slow: true,
     detail: ['get_transaction_details'],
     calls: [
       {
-        tool: 'search_transactions', type: 'transaction', mode: 'terms', query: 'search', after: 'start_date', before: 'end_date',
+        tool: 'search_transactions', type: 'transaction', words: 'transaction charge cost spend payment paid', mode: 'terms', query: 'search', after: 'start_date', before: 'end_date',
         args: { limit: 40 }, items: '|transactions|results',
         map: { id: 'id', title: 'merchant|original_name', date: 'date', amount: 'amount', context: 'category', text: ['category', 'account', 'notes', 'tags[].name'] },
         link: 'https://app.monarch.com/transactions/{id}',
+      },
+      {
+        tool: 'get_accounts', type: 'account', mode: 'local', items: '|accounts', words: 'account balance bank card loan',
+        map: { id: 'id', title: 'name', amount: 'balance', context: 'institution', text: ['institution', 'type', 'Owner: owned_by_user', 'Sync: sync.state'] },
+        link: 'https://app.monarch.com/accounts/details/{id}',
+      },
+      {
+        // The current month only, which is what the tool gives when no dates are passed
+        tool: 'get_recurring_transactions', type: 'recurring', mode: 'local', items: '|data', words: 'recurring bill subscription payment due',
+        map: { id: 'stream.id', title: 'stream.name|stream.merchant', date: 'date', amount: 'amount', context: 'category', text: ['category', 'account', 'stream.frequency'] },
+        link: 'https://app.monarch.com/recurring',
+      },
+      {
+        tool: 'get_transaction_rules', type: 'rule', mode: 'local', items: '|rules', words: 'rule categorize',
+        map: {
+          id: 'id', title: 'merchant_criteria[].value|merchant_name_criteria[].value|original_statement_criteria[].value', date: 'last_applied_at',
+          text: ['Category: set_category_action.name', 'Rename to: set_merchant_action.name', 'Tags: add_tags_action[].name'],
+        },
+        link: 'https://app.monarch.com/',
+      },
+      {
+        tool: 'get_budgets', type: 'budget', mode: 'local', items: '|budgets', words: 'budget planned left remaining', when: /\bbudget/i,
+        map: { id: 'id', title: 'name', date: 'month', amount: 'planned', context: 'category_group', text: ['category_group', 'Spent: actual', 'Left: remaining'] },
+        link: 'https://app.monarch.com/',
+      },
+      {
+        tool: 'get_goals', type: 'goal', mode: 'local', items: 'goals', words: 'goal savings', when: /\b(goal|saving)/i,
+        map: { id: 'id', title: 'name', date: 'target_date', amount: 'target_amount', text: ['status', 'Saved: current_balance', 'Percent: progress_percent'] },
+        link: 'https://app.monarch.com/',
       },
     ],
   },
@@ -119,12 +150,20 @@ export const ADAPTERS = [
   {
     id: 'purchases',
     requires: ['list_items', 'get_claim_packet'],
-    words: 'warranty purchase coverage return claim cost',
+    words: '',
     detail: ['get_item'],
     calls: [
       {
-        tool: 'list_items', type: 'purchase', mode: 'local', query: 'query', echo: true, args: { limit: 200 }, items: 'items',
+        tool: 'list_items', type: 'purchase', words: 'warranty purchase coverage return claim cost', mode: 'local', query: 'query', echo: true, args: { limit: 200 }, items: 'items',
         map: { id: 'id', title: 'name', date: 'purchaseDate', amount: 'totalUsd', context: 'brand', text: ['brand', 'model', 'merchantName', 'status', 'coverageLayers[].label', 'Covered until: coverageLayers[].endDate'] },
+        link: '/',
+      },
+      {
+        tool: 'get_action_queue', type: 'claim', mode: 'local', items: ['openClaims', 'awaitingRefund'], words: 'claim refund return open waiting',
+        map: {
+          id: 'itemId', title: 'itemName', date: 'openedDate|activeClaim.openedDate', amount: 'refundExpectedUsd', context: 'merchantName',
+          text: ['merchantName', 'Days waiting: daysWaiting', 'RMA: activeClaim.rmaNumber', 'Tracking: activeClaim.carrierTracking', 'activeClaim.notes'],
+        },
         link: '/',
       },
     ],
@@ -138,6 +177,11 @@ export const ADAPTERS = [
       {
         tool: 'list_series', type: 'subscription', mode: 'local', items: '|series|items',
         map: { id: 'id', title: 'display_name|merchant_key', date: 'last_seen', amount: 'expected_amount', context: 'category_inferred', text: ['category_inferred', 'cadence', 'status', 'Next: next_expected_date', 'notes', 'owner_tag'] },
+        link: '/',
+      },
+      {
+        tool: 'findings', type: 'finding', mode: 'local', items: '|findings', words: 'finding alert problem increase duplicate overdue',
+        map: { id: 'id', title: 'title', date: 'created_at', text: ['summary', 'type', 'suggested_action'] },
         link: '/',
       },
     ],
@@ -158,6 +202,11 @@ export const ADAPTERS = [
         map: { id: 'id', title: 'category', date: 'date', text: ['session_note', 'exercises[].name', 'exercises[].note'] },
         link: '/',
       },
+      {
+        tool: 'list_gyms', type: 'gym', mode: 'local', items: 'gyms', words: 'gym equipment',
+        map: { id: 'id', title: 'name', text: ['notes', 'Equipment: equipment[].name', 'equipment[].notes'] },
+        link: '/',
+      },
     ],
   },
   {
@@ -173,16 +222,31 @@ export const ADAPTERS = [
         map: { id: 'id', title: 'title', text: ['text'] },
         link: '/foods/{id}/edit',
       },
+      {
+        tool: 'list_saved_meals', type: 'meal', mode: 'local', words: 'meal saved favorite',
+        parse: { split: '\n\n', line: /^(?<title>.+?) — id (?<id>[0-9a-f-]{36}): (?<text>[\s\S]+)/i },
+        map: { id: 'id', title: 'title', text: ['text'] },
+        link: '/',
+      },
     ],
   },
   {
     id: 'documents',
     requires: ['find_documents'],
     words: 'document file list spreadsheet',
+    slow: true,
     detail: ['read_document'],
     calls: [
       {
-        tool: 'find_documents', type: 'document', mode: 'terms', phrase: true, query: 'query', args: { limit: 15 }, items: 'documents',
+        // One call is enough: it takes every word and falls back to files with some of them
+        tool: 'find_documents', type: 'document', mode: 'terms', phrase: true, max: 1, query: 'query', args: { limit: 15 }, items: 'documents',
+        map: { id: 'path', title: 'path', date: 'modified', text: ['stored'] },
+      },
+      {
+        // Text inside files, only when a file has every word. Without that, "some words" would match almost anything.
+        tool: 'find_documents', type: 'document', mode: 'terms', phrase: true, max: 1, query: 'query', args: { limit: 15, search_inside: true }, items: 'documents',
+        only: (root) => root?.match === 'all words',
+        note: 'all words found in the file or its name',
         map: { id: 'path', title: 'path', date: 'modified', text: ['stored'] },
       },
     ],
@@ -198,6 +262,38 @@ export const ADAPTERS = [
         map: { id: 'id', title: 'name', context: 'category', text: ['category', 'notes', 'options[].store', 'Listing: options[].listing_id'] },
         link: '/',
       },
+      {
+        tool: 'get_cart_plan', type: 'cart', mode: 'local', items: 'lines', words: 'cart plan order',
+        map: { id: 'option_id|item_id', title: 'name', amount: 'line_subtotal', context: 'store', text: ['store', 'label', 'Quantity: qty'] },
+        link: '/',
+      },
+    ],
+  },
+  {
+    id: 'network',
+    requires: ['list_devices', 'list_groups', 'list_schedules'],
+    words: 'wifi network internet',
+    calls: [
+      {
+        tool: 'list_devices', type: 'device', mode: 'local', items: 'devices', words: 'device',
+        map: { id: 'id', title: 'name', date: 'last_seen', context: 'vendor', text: ['hostname', 'vendor', 'last_ip|ip', 'mac', 'Groups: groups[]', 'reason'] },
+        link: '/',
+      },
+      {
+        tool: 'list_groups', type: 'group', mode: 'local', items: 'groups', words: 'group',
+        map: { id: 'id', title: 'name', text: ['Members: members[].name', 'reason'] },
+        link: '/',
+      },
+      {
+        tool: 'list_schedules', type: 'schedule', mode: 'local', items: 'schedules', words: 'schedule pause bedtime',
+        map: { id: 'id', title: 'name', text: ['target_name', 'days', 'From: start_local', 'To: end_local'] },
+        link: '/',
+      },
+      {
+        tool: 'get_audit_log', type: 'activity', mode: 'local', args: { limit: 200 }, items: 'entries', words: 'activity log history',
+        map: { id: 'id', title: 'action', date: 'ts', context: 'actor', text: ['actor', 'detail'] },
+        link: '/',
+      },
     ],
   },
 ];
@@ -208,13 +304,15 @@ export const EXTERNAL_SOURCES = [
 ];
 
 const QUERY_KEYS = ['query', 'q', 'search', 'searchtext', 'search_text', 'text', 'keyword', 'keywords', 'term'];
+/** Read tools whose names do not start with a reading word. */
+const READ_EXACT = new Set(['findings']);
 const READ_NAME = /^(search|find|list|get|lookup|query|read)([-_]|$)/i;
 
 /** The read-only gate. Every call goes through it, including the tools named above. */
 export function isReadTool(tool) {
   const name = String(tool?.name ?? '').replace(/([a-z])([A-Z])/g, '$1_$2');
   const a = tool?.annotations ?? {};
-  return READ_NAME.test(name) && a.readOnlyHint !== false;
+  return (READ_NAME.test(name) || READ_EXACT.has(name)) && a.readOnlyHint !== false;
 }
 
 function queryKeyOf(tool) {
@@ -222,6 +320,9 @@ function queryKeyOf(tool) {
   const isString = (p) => [p?.type].flat().includes('string') || (p?.anyOf ?? []).some((x) => x?.type === 'string');
   return Object.keys(props).find((k) => QUERY_KEYS.includes(k.toLowerCase()) && isString(props[k]));
 }
+
+/** The owner's own search tools. They match any word, so the whole phrase in one call finds what one call per word would. */
+const ANY_WORD = new Set(['search_items', 'search_backups', 'search_games']);
 
 /** For a server nobody has written an adapter for: its read-only tools that take a text query. */
 export function genericAdapter(tools) {
@@ -234,6 +335,7 @@ export function genericAdapter(tools) {
     .slice(0, 2)
     .map(({ tool, key }) => ({
       tool: tool.name, type: 'other', mode: 'terms', query: key, items: '*',
+      ...(ANY_WORD.has(tool.name) ? { phrase: true, max: 1 } : {}),
       args: tool.inputSchema.properties.limit ? { limit: 20 } : {},
       map: {
         id: 'id|uuid|key|path|url',

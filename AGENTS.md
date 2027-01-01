@@ -56,7 +56,7 @@ Pages with Pages Functions; no framework and no dependencies.
   1 unmonitorable). KV persistence across ticks, 3-failure alert, recovery email, and DNS-removal pruning are proven by
   synthetic end-to-end tests through `workers/watchdog/index.js` `scheduled()`. **Not verified:** real inbox delivery
   from a temporary live DNS record (synthetic test only).
-- Tests: 83 pass (`npm test` — 31 index, 39 search and MCP, 13 watchdog); `npm run build` succeeds.
+- Tests: 86 pass (`npm test` — 31 index, 42 search and MCP, 13 watchdog); `npm run build` succeeds.
 - Verified 2026-12-28 (unit tests): dashboard up/down/timeout/Access-redirect classification, Service Token header
   forwarding (never leaking `CF_API_TOKEN`), unauthenticated MCP `401 Bearer` vs `502`/timeout health checks, and
   `/api/health` host/CSRF validation.
@@ -76,10 +76,11 @@ Pages with Pages Functions; no framework and no dependencies.
    First live searches with this site's own token (2027-01-01, three queries): results came from 5 real sources, in 1.2 to 3.5
    seconds. The mail source failed every time (its own tools return an error, outside search too). The transactions and
    documents sources sometimes passed the 3 second limit, and were labeled as not searched or partial.
-   Proposed to the owner, not approved yet. From here, with tools that exist: accounts, goals, recurring and rules
-   (`transactions`); completed tasks and projects (`tasks`); findings (`recurring`); gyms (`workouts`); saved meals (`foods`);
-   text inside files (`documents`). In the MCPs: a food log search, fuel entries, and one wide search for the transactions,
-   mail and network sources.
+   Added 2027-01-01 with the owner's OK: accounts, recurring, rules, budgets and goals (`transactions`); claims (`purchases`);
+   findings (`recurring`); gyms (`workouts`); saved meals (`foods`); text inside files (`documents`); cart plan (`groceries`);
+   a `network` adapter. The owner said to leave the task source alone and to ignore the mail source for now: it only works while
+   Outlook is open on its PC. Not added because the MCPs lack the tools: a food log search, fuel entries in the vehicles app, price
+   history, and one wide search for the transactions and network sources, which would also free requests.
 1. Both the index page and `index-watchdog` Worker are live and auto-deploy on push to `master`. Optional watchdog
    follow-ups if wanted later: run the optional live DNS test alert in `README.md` to confirm inbox delivery directly,
    or add `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` secrets to `index-watchdog` to monitor the remaining
@@ -151,7 +152,7 @@ Pages with Pages Functions; no framework and no dependencies.
 - Source tokens are saved only encrypted, never logged or returned, and sent only to an address from discovery.
 - Adapters match tool names, never hostnames. Every discovered source is in every answer with a status.
 - Only `/mcp`, `/oauth/token`, `/oauth/register` and `/.well-known/oauth-*` on the custom domain bypass Access.
-- Keep a search under 50 outgoing requests (Workers Free), and keep `functions/` free of a root catch-all.
+- Keep a search under 50 outgoing requests (Workers Free); the widest one already uses 46, and keep `functions/` free of a root catch-all.
 
 ## Deploying
 

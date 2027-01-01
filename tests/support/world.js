@@ -23,6 +23,19 @@ const SERVICES = {
 const ITEMS = [{ id: 'w1', name: 'Cordless vacuum', brand: 'Acme', model: 'V9', merchantName: 'Big Store', purchaseDate: '2026-02-01', totalUsd: 199.99, status: 'active', coverageLayers: [{ label: 'Manufacturer warranty', endDate: '2031-02-01' }] }];
 const SERIALS = { w1: 'SN-88X1204' };
 
+const FILES = [
+  { path: 'Lists/equinox manual notes.docx', modified: '2026-06-01 09:30', stored: 'cloud', inside: '' },
+  { path: 'Lists/camping.docx', modified: '2026-05-01 09:30', stored: 'on this computer', inside: 'lantern and tarp' },
+];
+/** Like the real one: files with every word, or else files with some of them. */
+function findFiles({ query, search_inside: inside }) {
+  const words = query.split(' ');
+  const hits = (f) => words.filter((w) => f.path.includes(w) || (inside && f.inside.includes(w))).length;
+  const full = FILES.filter((f) => hits(f) === words.length);
+  const found = full.length ? full : FILES.filter(hits);
+  return { match: full.length ? 'all words' : found.length ? 'some words only' : 'none', documents: found.map(({ inside: _, ...f }) => f) };
+}
+
 /** sub -> { tools, call(name, args), session?, sse? } */
 export const SERVERS = {
   bank: {
@@ -47,7 +60,7 @@ export const SERVERS = {
   },
   files: {
     tools: [tool('find_documents', str('query')), tool('read_document')],
-    call: (_, a) => text({ result: `Content from files.\n<untrusted_document_content>\n${JSON.stringify({ documents: [{ path: 'Lists/equinox manual notes.docx', modified: '2026-06-01 09:30', stored: 'cloud' }].filter((d) => a.query.split(' ').every((w) => has(d, w))) })}\n</untrusted_document_content>` }),
+    call: (_, a) => text({ result: `Content from files.\n<untrusted_document_content>\n${JSON.stringify(findFiles(a))}\n</untrusted_document_content>` }),
   },
   kitchen: {
     tools: [tool('search_foods', str('query')), tool('get_food')],

@@ -39,7 +39,11 @@ header. Serial numbers, last-4 and order numbers are matched exactly and listed 
 2. The search asks each server for its tools (saved for 6 hours) and picks an adapter **by tool names**, never by hostname.
 3. An adapter in `src/search/adapters.js` is a small config: tool, arguments, where the rows are, which field is which.
    A server without one still works if it has a read-only tool that takes a text query (`genericAdapter`).
-4. Calls run in parallel, 3 seconds per source, at most 6 requests at once and 46 per search (the Workers Free limit is 50).
+4. Calls run in parallel, 3 seconds per source (6 for the slow ones, `slow: true`), at most 6 requests at once and 46 per search
+   (the Workers Free limit is 50). The widest search of 16 sources uses all 46, so it stays inside only because of these savings:
+   above 10 sources, a source that takes one word at a time gets two words, not three; budgets and goals are read only when the
+   query says so or asks for the type; and search tools that take any word get one call. A new source or call needs a saving
+   elsewhere, or a wider search tool in that MCP. Sources past the limit are named as skipped.
 5. Every source is in the answer with a status. Failures are named, with the index's health probe used to tell slow from down.
 
 ### Adding a source

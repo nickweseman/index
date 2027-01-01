@@ -92,7 +92,8 @@ test('every adapter is valid, read-only and uses known types', () => {
 test('the read-only gate refuses write tools, whatever they are called with', () => {
   for (const name of ['delete_transaction', 'pause_device', 'log_food', 'apply_correction', 'getaway', 'update-tasks']) assert.equal(isReadTool({ name }), false, name);
   assert.equal(isReadTool({ name: 'search_things', annotations: { readOnlyHint: false } }), false);
-  for (const name of ['search', 'find-tasks', 'GetMerchants', 'list_items']) assert.equal(isReadTool({ name }), true, name);
+  assert.equal(isReadTool({ name: 'findings_clear' }), false);
+  for (const name of ['search', 'find-tasks', 'GetMerchants', 'list_items', 'findings']) assert.equal(isReadTool({ name }), true, name);
 });
 
 test('adapters are picked by tools; an unknown server with a text query works, one without is a gap', () => {
@@ -207,6 +208,96 @@ test('a warm search skips discovery and tool listing, and fits the free request 
   await searchAll(world, buildPlan({ query: 'equinox warranty' }));
   assert.ok(!world.requests.some((r) => r.startsWith('api.cloudflare.com')));
   assert.ok(world.requests.length <= 20, String(world.requests.length));
+});
+
+/** One fake server: answers maps a tool name to its payload, or to a function of the arguments. */
+const fake = (answers, queryKey = {}, extra = {}) => ({
+  ...extra,
+  tools: Object.keys(answers).map((name) => ({ name, inputSchema: { properties: queryKey[name] ? { [queryKey[name]]: { type: 'string' }, limit: { type: 'integer' } } : {}, required: [] } })),
+  call: (name, args) => {
+    const value = typeof answers[name] === 'function' ? answers[name](args) : answers[name];
+    return { content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }] };
+  },
+});
+const WIDE = {
+  money: fake({
+    search_transactions: [],
+    get_accounts: [{ id: 'a1', name: 'Zephyr Checking', type: 'depository', balance: 120.5, institution: 'Sample Bank', sync: { state: 'ok' } }],
+    get_recurring_transactions: [{ date: '2027-01-09', amount: -12, stream: { id: 's1', name: 'Zephyr Music', frequency: 'monthly' }, category: 'Fun', account: 'Card' }],
+    get_transaction_rules: [{ id: 'r1', merchant_criteria: [{ operator: 'contains', value: 'zephyr' }], set_category_action: { id: 'c', name: 'Travel' }, set_merchant_action: null, add_tags_action: null }],
+    get_budgets: [{ id: 'b1', name: 'Zephyr fund', planned: 50, actual: 20, remaining: 30, category_group: 'Fun', month: '2027-01-01' }],
+    get_goals: { count: 1, goals: [{ id: 'g1', name: 'Zephyr trip', target_amount: 900, status: 'active' }] },
+  }, { search_transactions: 'search' }, { session: true }),
+  mail: fake({ search_messages: { messages: [] } }, { search_messages: 'query' }),
+  todo: fake({ 'find-tasks': { tasks: [] }, 'find-projects': {} }),
+  cars: fake({ list_vehicles: { vehicles: [{ id: 'one' }, { id: 'two' }] }, list_service_history: { entries: [] }, list_watch_items: { items: [] }, list_maintenance_rules: { rules: [] } }),
+  house: fake({ list_assets: [], list_service_history: { entries: [] }, list_watch_items: [], list_maintenance_rules: [] }),
+  receipts: fake({
+    list_items: { items: [] }, get_claim_packet: '',
+    get_action_queue: { openClaims: [{ itemId: 'i1', itemName: 'Zephyr fan', activeClaim: { openedDate: '2026-12-01', rmaNumber: 'R-77', notes: 'sent back' } }], awaitingRefund: [{ itemId: 'i2', itemName: 'Zephyr lamp', merchantName: 'Shop', refundExpectedUsd: 20, openedDate: '2026-12-02', daysWaiting: 30 }] },
+  }),
+  bills: fake({ search: [], list_series: [], findings: [{ id: 'f1', type: 'price_increase', title: 'Zephyr Music went up', summary: 'From $10 to $12', suggested_action: 'Review', status: 'open', created_at: '2026-12-20T10:00:00Z' }] }),
+  gymlog: fake({ list_exercises: { exercises: [] }, list_sessions: { sessions: [] }, list_gyms: { gyms: [{ id: 'y1', name: 'North', notes: '', equipment: [{ id: 'q', name: 'Zephyr rower', notes: 'row 3' }] }] } }),
+  eats: fake({ search_foods: 'Held here:\n\nFrom', list_saved_meals: 'Zephyr bowl — id 0a1b2c3d-0000-4000-8000-000000000002: 400 kcal\n  Oats 50g\n  Milk 100g\n\nToast — id 0a1b2c3d-0000-4000-8000-000000000003: 200 kcal\n  Bread 60g' }),
+  papers: fake({ find_documents: (a) => (a.search_inside && a.query === 'zephyr' ? { match: 'all words', documents: [{ path: 'notes.docx', modified: '2026-01-01 10:00', stored: 'on this computer' }] } : { match: 'some words only', documents: [{ path: 'noise.docx', modified: '2026-01-01 10:00' }] }) }),
+  shop: fake({ list_items: { items: [] }, get_cart_plan: { run_id: 1, lines: [{ item_id: 4, option_id: 9, name: 'Zephyr tea', store: 'north', label: '20 ct', qty: 2, line_subtotal: 8.5 }], subtotals: {} } }),
+  net: fake({
+    list_devices: { devices: [{ id: 1, name: 'Zephyr tablet', vendor: 'Acme', last_ip: '192.0.2.4', groups: ['Kids'], last_seen: '2027-01-01T03:00:00Z' }] },
+    list_groups: { groups: [{ id: 2, name: 'Kids', members: [{ id: 1, name: 'Zephyr tablet' }] }] },
+    list_schedules: { schedules: [{ id: 3, name: 'Bedtime', target_name: 'Zephyr tablet', days: 'Mon', start_local: '21:00', end_local: '06:00' }] },
+    get_audit_log: { entries: [{ id: 4, ts: '2026-12-31T20:00:00Z', actor: 'web', action: 'pause', detail: 'Zephyr tablet' }] },
+  }),
+  jobs: fake({ search_items: { results: [] } }, { search_items: 'query' }),
+  copies: fake({ search_backups: { results: [] } }, { search_backups: 'query' }),
+  games: fake({ search_games: { results: [] } }, { search_games: 'query' }),
+  quiz: fake({ list_questions: { questions: [] } }, { list_questions: 'query' }),
+};
+
+/** Searches with the tool lists already saved, as after "Check all now". */
+const wideSearch = async (args) => {
+  const world = createWorld({ servers: WIDE });
+  await listSources(world, { refresh: true });
+  await world.settle();
+  world.requests.length = 0;
+  const result = await searchAll(world, buildPlan(args));
+  const sources = result.sources.filter((s) => s.status !== 'no_token');
+  return { world, sources, by: Object.fromEntries(sources.map((s) => [s.sub, s])), text: formatSearch(result) };
+};
+
+test('the added record types are read from the answers the real tools give', async () => {
+  const { by, text } = await wideSearch({ query: 'zephyr' });
+  const of = (sub) => by[sub].results.map((r) => `${r.type}|${r.title}|${r.amount ?? ''}`).sort();
+  for (const s of Object.values(by)) assert.equal(s.status, 'ok', `${s.sub}: ${s.reason}`);
+  assert.deepEqual(of('money'), ['account|Zephyr Checking|$120.50', 'recurring|Zephyr Music|-$12.00', 'rule|zephyr|'], 'budgets and goals wait to be asked for');
+  assert.deepEqual(of('receipts'), ['claim|Zephyr fan|', 'claim|Zephyr lamp|$20.00']);
+  assert.match(by.receipts.results.find((r) => r.id === 'i1').text, /RMA: R-77 · sent back/);
+  assert.deepEqual(of('bills'), ['finding|Zephyr Music went up|']);
+  assert.deepEqual(of('gymlog'), ['gym|North|']);
+  assert.deepEqual(of('eats'), ['meal|Zephyr bowl|']);
+  assert.match(by.eats.results[0].text, /Oats 50g Milk 100g/);
+  assert.deepEqual(of('shop'), ['cart|Zephyr tea|$8.50']);
+  assert.deepEqual(of('net'), ['activity|pause|', 'device|Zephyr tablet|', 'group|Kids|', 'schedule|Bedtime|']);
+  assert.match(text, /notes\.docx/);
+
+  const asked = await wideSearch({ query: 'zephyr budget goal' });
+  assert.ok(['budget', 'goal'].every((t) => asked.by.money.results.some((r) => r.type === t)));
+  const byType = await wideSearch({ query: 'zephyr', types: ['budget'] });
+  assert.deepEqual(byType.by.money.results.map((r) => r.type), ['budget']);
+});
+
+test('text inside files counts only when a file has every word', async () => {
+  const inside = await search({}, { query: 'lantern tarp', sources: ['files'] });
+  assert.deepEqual(inside.by.files.results.map((r) => r.title), ['Lists/camping.docx']);
+  assert.match(inside.by.files.results[0].text, /all words found in the file/);
+  const some = await search({}, { query: 'lantern zzz', sources: ['files'] });
+  assert.deepEqual(some.by.files.results, []);
+});
+
+test('the widest search of 16 sources stays under the free request limit, with nothing skipped', async () => {
+  const { world, sources } = await wideSearch({ query: 'zephyr lantern tarpaulin budget goal' });
+  assert.equal(sources.length, 16);
+  assert.ok(sources.every((s) => s.status === 'ok'), JSON.stringify(sources.map((s) => [s.sub, s.status, s.reason])));
+  assert.ok(world.requests.length <= 46, String(world.requests.length));
 });
 
 test('a source over the request budget is reported, and at most 6 requests run at once', async () => {
