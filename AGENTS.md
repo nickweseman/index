@@ -73,6 +73,13 @@ Pages with Pages Functions; no framework and no dependencies.
    and `search_games` (Kill Games) were added in their own repos and need no adapter. Kill Games goes live when its PC pulls it.
    Next is the owner's choice of what each source should add to search. Mind the limit of 46 requests per search: one wide
    search tool per MCP costs less than more calls from here. Not tested: Gemini or any other real OAuth client.
+   First live searches with this site's own token (2027-01-01, three queries): results came from 5 real sources, in 1.2 to 3.5
+   seconds. The mail source failed every time (its own tools return an error, outside search too). The transactions and
+   documents sources sometimes passed the 3 second limit, and were labeled as not searched or partial.
+   Proposed to the owner, not approved yet. From here, with tools that exist: accounts, goals, recurring and rules
+   (`transactions`); completed tasks and projects (`tasks`); findings (`recurring`); gyms (`workouts`); saved meals (`foods`);
+   text inside files (`documents`). In the MCPs: a food log search, fuel entries, and one wide search for the transactions,
+   mail and network sources.
 1. Both the index page and `index-watchdog` Worker are live and auto-deploy on push to `master`. Optional watchdog
    follow-ups if wanted later: run the optional live DNS test alert in `README.md` to confirm inbox delivery directly,
    or add `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` secrets to `index-watchdog` to monitor the remaining
