@@ -6,6 +6,7 @@ import { EXTERNAL_SOURCES, pickAdapter } from './adapters.js';
 import { createClient } from './mcp-client.js';
 import { SourceError, byRank, payloadOf, rank, rowsOf, toRecord } from './normalize.js';
 import { queriesFor } from './query.js';
+import { saveToken, withTokens } from './tokens.js';
 
 export const SOURCE_TIMEOUT_MS = 3000;
 const HOSTS_KEY = 'search:hosts';
@@ -71,7 +72,7 @@ export async function loadSources(ctx, { refresh = false } = {}) {
   else if (Date.now() - saved.at > HOSTS_TTL_MS) waitUntil(find().catch((err) => console.error('Source refresh failed:', err.message)));
   const own = hosts.map((h) => ({ ...h, url: `https://${h.host}/mcp`, home: h.mcpOnly ? null : `https://${h.host}` }));
   const taken = new Set(own.map((s) => s.sub));
-  return [...own, ...EXTERNAL_SOURCES.filter((s) => !taken.has(s.sub))].map((s) => ({ ...s, token: env[tokenName(s.sub)]?.trim() || null }));
+  return withTokens(env, [...own, ...EXTERNAL_SOURCES.filter((s) => !taken.has(s.sub))], tokenName);
 }
 
 /** Only what picking an adapter needs. */
@@ -165,11 +166,13 @@ export async function runAdapter(adapter, { client, tools, plan, timeZone }) {
   return { results: results.sort(byRank), undated, capped, failures };
 }
 
+const withoutToken = (source) => (source.tokenError ? { status: 'error', reason: 'its saved token could not be read' } : { status: 'no_token', reason: 'no token saved' });
+
 async function searchSource(source, meta, plan, fetchFn, { timeoutMs, timeZone }) {
   const started = Date.now();
   const base = { sub: source.sub, name: source.name, home: source.home ?? null, results: [] };
   const done = (extra) => ({ ...base, ms: Date.now() - started, ...extra });
-  if (!source.token) return done({ status: 'no_token', reason: `no ${tokenName(source.sub)} secret` });
+  if (!source.token) return done(withoutToken(source));
   let fresh;
   try {
     if (!meta) meta = fresh = await inspect(source, fetchFn, timeoutMs);
@@ -234,10 +237,10 @@ export async function listSources(ctx, { refresh = false, timeoutMs = SOURCE_TIM
   const metas = (await readKv(ctx.env.NAMES, TOOLS_KEY)) ?? {};
   let changed = false;
   const rows = await mapWithConcurrency(sources, MAX_CONCURRENT_PROBES, async (source) => {
-    const row = { sub: source.sub, name: source.name, host: source.host, secret: tokenName(source.sub), external: Boolean(source.external) };
+    const row = { sub: source.sub, name: source.name, host: source.host, secret: tokenName(source.sub), via: source.via, external: Boolean(source.external) };
     if (!source.token) {
       const health = refresh ? (await checkMcp(source.host, fetchFn, timeoutMs)).status : 'not checked';
-      return { ...row, status: 'no_token', health, reason: `no ${row.secret} secret` };
+      return { ...row, ...withoutToken(source), health };
     }
     let meta = metas[source.sub];
     if (refresh || !meta) {
@@ -257,4 +260,21 @@ export async function listSources(ctx, { refresh = false, timeoutMs = SOURCE_TIM
   });
   if (changed) await writeKv(ctx.env.NAMES, TOOLS_KEY, metas);
   return rows;
+}
+
+/** Tries a pasted token against its source and saves it only if it works. The address comes from discovery, never the page. */
+export async function connectSource(ctx, sub, token, { timeoutMs = 8000 } = {}) {
+  const fetchFn = limitFetch(ctx.fetchFn);
+  const find = async (refresh) => (await loadSources({ ...ctx, fetchFn }, { refresh })).find((s) => s.sub === sub);
+  const source = (await find(false)) ?? (await find(true));
+  if (!source) return { ok: false, reason: 'index has not found this MCP' };
+  let meta;
+  try {
+    meta = await inspect({ ...source, token }, fetchFn, timeoutMs);
+  } catch (err) {
+    return { ok: false, reason: (await explain(err, source, fetchFn, timeoutMs)).reason };
+  }
+  await saveToken(ctx.env, source, token);
+  await writeKv(ctx.env.NAMES, TOOLS_KEY, { ...((await readKv(ctx.env.NAMES, TOOLS_KEY)) ?? {}), [sub]: meta });
+  return { ok: true, name: source.name, searchable: Boolean(pickAdapter(meta.tools)) };
 }

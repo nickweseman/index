@@ -32,6 +32,8 @@ appears by itself: nobody edits a list.
 
 ## Approved decisions
 
+- 2027-01-01: source tokens can be pasted on `/search` (Connect) instead of being set as Cloudflare secrets. They are saved
+  encrypted in D1, with the key in a Cloudflare secret. Reason: the owner wants to connect a new MCP without a terminal.
 - 2027-01-01: search is built for agents first (`search_all`), with a thin `/search` page. Saved searches, recent searches,
   question routing by a language model and the summary card from the first brief are left out: the calling agent does that.
 - 2026-12-28: private behind Access, because the list names private apps.
