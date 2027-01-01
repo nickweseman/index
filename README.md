@@ -44,22 +44,32 @@ header. Serial numbers, last-4 and order numbers are matched exactly and listed 
 
 ### Adding a source
 
-Publish the app with an `/mcp` path as usual, then add one secret: `MCP_TOKEN_<SUBDOMAIN>` (capitals, other characters as
+Publish the app with an `/mcp` path as usual, then connect it as below or add one secret: `MCP_TOKEN_<SUBDOMAIN>` (capitals, other characters as
 `_`) with its bearer token. It joins at the next search after the saved list expires, or at once with "Check all now" on
 `/search`. Write an adapter only if the automatic one reads its fields badly. Sources with no search tool are listed as gaps.
 
 Servers outside the zone cannot be discovered by DNS. `EXTERNAL_SOURCES` in `adapters.js` lists the only one, Todoist.
 
+**Connect it on the page:** open the index, press **Connect MCP**, press Connect next to the source and paste its bearer token.
+The token is tried first and saved only if it works. It is used from the next search, with no deploy.
+
+- Saved tokens are in D1 (`source_tokens`), encrypted with AES-256-GCM. The key is the `TOKEN_KEY` secret, so the database alone
+  does not reveal them, and each is bound to its source's address. They are never logged or sent back to the page.
+- `/api/connect` needs the Access sign-in, checked again in code. A token goes only to an address the index discovered.
+- A pasted token wins over a `MCP_TOKEN_*` secret. Disconnect removes only the pasted one.
+- If `TOKEN_KEY` is lost or changed, the sources say "its saved token could not be read": paste the tokens again.
+
 ### Secrets and settings (Pages project `index-page`, Production)
 
 | Name | Kind | What |
 |---|---|---|
-| `MCP_TOKEN_<SUBDOMAIN>` | secret, one per source | That source's static bearer token. Without it the source is listed as not connected |
-| `MCP_TOKEN_TODOIST` | secret | Todoist token |
+| `TOKEN_KEY` | secret | 32 random bytes in base64. Encrypts the tokens pasted on the page |
+| `MCP_TOKEN_<SUBDOMAIN>` | optional secret, one per source | That source's static bearer token, if it is not connected on the page |
+| `MCP_TOKEN_TODOIST` | optional secret | Todoist token |
 | `MCP_BEARER_TOKEN_HASH` | secret | SHA-256 of this site's own `/mcp` token |
 | `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET_HASH`, `OAUTH_CLIENT_REDIRECTS` | optional | A fixed OAuth client for apps that cannot register themselves |
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | variables | Used to check the Access sign-in again. Without them `/search` and OAuth approval stay closed |
-| `DB` | D1 binding (`index-search`) | OAuth clients, codes and tokens, as hashes. Tables are made on first use, so there is no migration step |
+| `DB` | D1 binding (`index-search`) | OAuth clients, codes and tokens, as hashes, and the encrypted source tokens. Tables are made on first use, so there is no migration step |
 | `NAMES` | KV binding | Also holds the saved source list and tool lists |
 | `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `SITE_HOST`, `MCP_ONLY`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | existing | The index page |
 

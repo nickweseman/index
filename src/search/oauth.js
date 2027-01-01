@@ -19,12 +19,13 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS oauth_clients (id TEXT PRIMARY KEY, name TEXT NOT NULL, redirects TEXT NOT NULL, method TEXT NOT NULL, secret_hash TEXT, created INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS oauth_codes (hash TEXT PRIMARY KEY, client TEXT NOT NULL, redirect TEXT NOT NULL, challenge TEXT NOT NULL, family TEXT NOT NULL, expires INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS oauth_tokens (hash TEXT PRIMARY KEY, kind TEXT NOT NULL, client TEXT NOT NULL, family TEXT NOT NULL, scope TEXT NOT NULL, aud TEXT NOT NULL, expires INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS source_tokens (sub TEXT PRIMARY KEY, iv TEXT NOT NULL, sealed TEXT NOT NULL, saved INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS oauth_tokens_family ON oauth_tokens (family)',
 ];
 const ready = new WeakMap();
 
 /** Creates the tables on first use, so a deploy has no migration step to run or to fail. */
-async function database(env) {
+export async function database(env) {
   if (!env.DB) throw new Error('The DB binding is missing');
   if (!ready.has(env.DB)) {
     const made = env.DB.batch(SCHEMA.map((sql) => env.DB.prepare(sql)));
@@ -34,6 +35,7 @@ async function database(env) {
   await ready.get(env.DB);
   return {
     first: (sql, ...args) => env.DB.prepare(sql).bind(...args).first(),
+    all: async (sql) => (await env.DB.prepare(sql).all()).results,
     run: (sql, ...args) => env.DB.prepare(sql).bind(...args).run(),
   };
 }

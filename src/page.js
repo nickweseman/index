@@ -163,7 +163,7 @@ main{flex:1}
   flex-wrap:wrap;
   margin-bottom:1.5rem;
 }
-.topnav{display:flex;gap:.5rem}
+.topnav{display:flex;flex-wrap:wrap;gap:.5rem}
 .brand{display:flex;align-items:center;gap:.85rem;min-width:0}
 .brand-icon{width:2.5rem;height:2.5rem;color:var(--accent);flex:none;filter:drop-shadow(0 2px 6px rgba(37,99,235,.22))}
 h1{margin:0;font-size:clamp(1.5rem,3vw,1.875rem);font-weight:700;letter-spacing:-.025em;line-height:1.15}
@@ -704,7 +704,8 @@ ${scriptTag}
     </div>
   </div>
   <nav class="topnav">
-    ${title === 'Index' ? `<a class="refresh" href="/search">${ICONS.search}<span>Search</span></a>` : '<a class="refresh" href="/"><span>All apps</span></a>'}
+    ${title === 'Index' ? `<a class="refresh" href="/search">${ICONS.search}<span>Search</span></a>
+    <a class="refresh" href="/search#connect"><span>Connect MCP</span></a>` : '<a class="refresh" href="/"><span>All apps</span></a>'}
     <a class="refresh" href="${title === 'Index' ? '/' : '/search'}">${ICONS.refresh}<span>Refresh</span></a>
   </nav>
 </header>

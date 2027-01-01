@@ -76,6 +76,7 @@ export function createWorld({ down = {}, noToken = [], servers = SERVERS, extraE
     CF_API_TOKEN: 't0ken', CF_ACCOUNT_ID: 'acct', CF_ZONE_ID: 'zone', SITE_HOST: 'index.example.com', MCP_ONLY: 'bank',
     NAMES: { get: async (k) => JSON.parse(store.get(k) ?? 'null'), put: async (k, v) => void store.set(k, v) },
     DB: createD1(),
+    TOKEN_KEY: Buffer.alloc(32, 7).toString('base64'),
     ...Object.fromEntries(Object.keys(servers).filter((s) => !noToken.includes(s)).map((s) => [tokenName(s), `secret-${s}`])),
     ...extraEnv,
   };
@@ -120,6 +121,7 @@ export function createD1() {
   const db = new DatabaseSync(':memory:');
   const statement = (sql, args = []) => ({
     bind: (...values) => statement(sql, values),
+    all: async () => ({ results: db.prepare(sql).all(...args) }),
     first: async () => db.prepare(sql).get(...args) ?? null,
     run: async () => db.prepare(sql).run(...args),
   });

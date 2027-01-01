@@ -77,6 +77,58 @@
     }
   });
 
+  function tokenCell(s) {
+    const cell = el('td');
+    const button = (textContent, onclick) => el('button', { type: 'button', textContent, onclick });
+    const idle = () => {
+      const open = button(s.via ? 'Replace' : 'Connect', edit);
+      open.setAttribute('aria-label', `${open.textContent} the token for ${s.name}`);
+      cell.replaceChildren(open);
+      if (s.via === 'page') {
+        cell.append(
+          button('Disconnect', async (e) => {
+            if (!confirm(`Remove the saved token for ${s.name}? Search will stop using it.`)) return;
+            e.target.disabled = true;
+            try {
+              await post('/api/connect', { sub: s.sub, remove: true });
+              await loadSources(false);
+            } catch (err) {
+              e.target.disabled = false;
+              $('sources-note').textContent = err.message;
+            }
+          }),
+        );
+      }
+    };
+    const edit = () => {
+      const input = el('input', { type: 'password', autocomplete: 'off', placeholder: 'Bearer token', maxLength: 4200 });
+      input.setAttribute('aria-label', `Bearer token for ${s.name}`);
+      const save = el('button', { textContent: 'Save' });
+      const message = el('p', { className: 'meta' });
+      message.setAttribute('role', 'status');
+      const form = el('form', { className: 'token' }, input, save, button('Cancel', idle), message);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!input.value.trim() || save.disabled) return;
+        save.disabled = true;
+        message.textContent = 'Testing the token…';
+        try {
+          const done = await post('/api/connect', { sub: s.sub, token: input.value });
+          input.value = '';
+          await loadSources(false);
+          $('sources-note').textContent = `${done.name} is connected${done.searchable ? '' : ', but it has no search tool yet'}.`;
+        } catch (err) {
+          message.textContent = err.message;
+          save.disabled = false;
+        }
+      });
+      cell.replaceChildren(form);
+      input.focus();
+    };
+    idle();
+    return cell;
+  }
+
   async function loadSources(refresh) {
     const note = $('sources-note');
     $('recheck').disabled = true;
@@ -89,10 +141,11 @@
             'tr',
             {},
             el('td', { textContent: s.name }, el('div', { className: 'meta', textContent: s.sub })),
+            tokenCell(s),
             el('td', { textContent: { ok: 'Searchable', no_token: 'No token', no_search_tool: 'No search tool' }[s.status] || s.status, className: s.status === 'ok' ? 's-ok' : 's-bad' }),
             el('td', { textContent: s.health }),
             el('td', { textContent: s.ms == null ? '' : `${s.ms} ms` }),
-            el('td', { textContent: s.adapter ? `${s.adapter}: ${s.tools.join(', ')}` : s.status === 'no_token' ? `Add secret ${s.secret}` : s.reason }),
+            el('td', { textContent: s.adapter ? `${s.adapter}: ${s.tools.join(', ')}` : s.status === 'no_token' ? '' : s.reason }),
           ),
         ),
       );
@@ -104,5 +157,5 @@
     $('recheck').disabled = false;
   }
   $('recheck').addEventListener('click', () => loadSources(true));
-  loadSources(false);
+  loadSources(location.hash === '#connect'); // from the Connect button: look for new apps right away
 })();
