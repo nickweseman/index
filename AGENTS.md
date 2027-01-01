@@ -56,7 +56,7 @@ Pages with Pages Functions; no framework and no dependencies.
   1 unmonitorable). KV persistence across ticks, 3-failure alert, recovery email, and DNS-removal pruning are proven by
   synthetic end-to-end tests through `workers/watchdog/index.js` `scheduled()`. **Not verified:** real inbox delivery
   from a temporary live DNS record (synthetic test only).
-- Tests: 86 pass (`npm test` — 31 index, 42 search and MCP, 13 watchdog); `npm run build` succeeds.
+- Tests: 89 pass (`npm test` — 31 index, 45 search and MCP, 13 watchdog); `npm run build` succeeds.
 - Verified 2026-12-28 (unit tests): dashboard up/down/timeout/Access-redirect classification, Service Token header
   forwarding (never leaking `CF_API_TOKEN`), unauthenticated MCP `401 Bearer` vs `502`/timeout health checks, and
   `/api/health` host/CSRF validation.
@@ -79,8 +79,12 @@ Pages with Pages Functions; no framework and no dependencies.
    Added 2027-01-01 with the owner's OK: accounts, recurring, rules, budgets and goals (`transactions`); claims (`purchases`);
    findings (`recurring`); gyms (`workouts`); saved meals (`foods`); text inside files (`documents`); cart plan (`groceries`);
    a `network` adapter. The owner said to leave the task source alone and to ignore the mail source for now: it only works while
-   Outlook is open on its PC. Not added because the MCPs lack the tools: a food log search, fuel entries in the vehicles app, price
-   history, and one wide search for the transactions and network sources, which would also free requests.
+   Outlook is open on its PC.
+   Added 2027-01-01 in the sources' own repos, with the owner's OK, and read here through `ownSearch` in `src/search/adapters.js`:
+   live: `search_vehicles` (with every fill-up), `search_workouts` (any age), and a saved text index behind `find_documents`.
+   Pushed, but not running until the home PC pulls and restarts each app: `search_monarch`, `search_network`,
+   `search_food_log`, `search_prices`, `search_games`. Until then the old calls are used, and "Check all now" picks up the new ones.
+   Next: after that, run a live search for each (none of these has been searched live through this site yet).
 1. Both the index page and `index-watchdog` Worker are live and auto-deploy on push to `master`. Optional watchdog
    follow-ups if wanted later: run the optional live DNS test alert in `README.md` to confirm inbox delivery directly,
    or add `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` secrets to `index-watchdog` to monitor the remaining
@@ -152,7 +156,7 @@ Pages with Pages Functions; no framework and no dependencies.
 - Source tokens are saved only encrypted, never logged or returned, and sent only to an address from discovery.
 - Adapters match tool names, never hostnames. Every discovered source is in every answer with a status.
 - Only `/mcp`, `/oauth/token`, `/oauth/register` and `/.well-known/oauth-*` on the custom domain bypass Access.
-- Keep a search under 50 outgoing requests (Workers Free); the widest one already uses 46, and keep `functions/` free of a root catch-all.
+- Keep a search under 50 outgoing requests (Workers Free); the widest one uses 46 until the sources' own searches are live, and keep `functions/` free of a root catch-all.
 
 ## Deploying
 

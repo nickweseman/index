@@ -82,7 +82,7 @@ test('every adapter is valid, read-only and uses known types', () => {
   for (const a of ADAPTERS) {
     for (const c of a.calls) {
       assert.ok(isReadTool({ name: c.tool }), c.tool);
-      assert.ok(TYPES.includes(c.type), c.type);
+      assert.ok([c.type, ...(c.types ?? [])].every((t) => TYPES.includes(t)), c.tool);
       assert.ok(c.map.title && c.map.id && (c.mode === 'local' || c.query), `${a.id} ${c.tool}`);
     }
   }
@@ -213,6 +213,7 @@ test('a warm search skips discovery and tool listing, and fits the free request 
 /** One fake server: answers maps a tool name to its payload, or to a function of the arguments. */
 const fake = (answers, queryKey = {}, extra = {}) => ({
   ...extra,
+  answers,
   tools: Object.keys(answers).map((name) => ({ name, inputSchema: { properties: queryKey[name] ? { [queryKey[name]]: { type: 'string' }, limit: { type: 'integer' } } : {}, required: [] } })),
   call: (name, args) => {
     const value = typeof answers[name] === 'function' ? answers[name](args) : answers[name];
@@ -254,8 +255,8 @@ const WIDE = {
 };
 
 /** Searches with the tool lists already saved, as after "Check all now". */
-const wideSearch = async (args) => {
-  const world = createWorld({ servers: WIDE });
+const wideSearch = async (args, servers = WIDE) => {
+  const world = createWorld({ servers });
   await listSources(world, { refresh: true });
   await world.settle();
   world.requests.length = 0;
@@ -285,6 +286,61 @@ test('the added record types are read from the answers the real tools give', asy
   assert.deepEqual(byType.by.money.results.map((r) => r.type), ['budget']);
 });
 
+// The same servers once they offer their own search over everything
+const found = (...results) => ({ query: '', count: results.length, results });
+const OWN = {
+  ...WIDE,
+  money: fake({ ...WIDE.money.answers, search_monarch: (a) => ({ ...found(
+    { id: 't9', type: 'transaction', title: 'Zephyr Air', date: '2026-12-01', amount: -80, text: 'Travel' },
+    { id: 't8', type: 'transaction', title: 'Hidden match', date: '2026-11-01', amount: -1, text: '' },
+    { id: 'a1', type: 'account', title: 'Zephyr Checking', date: null, status: 'needs_reauth', amount: 120.5, text: 'Sample Bank' },
+    { id: 'a2', type: 'account', title: 'Other', date: null, text: '' },
+    { id: 'h1', type: 'holding', title: 'Zephyr Fund', amount: 300, text: 'ZPH' },
+    { id: 'x', type: 'surprise', title: 'Zephyr odd', text: a.query },
+  ), not_searched: ['rules'] }) }, { search_monarch: 'query' }, { session: true }),
+  cars: fake({ ...WIDE.cars.answers, search_vehicles: found({ id: 'f1', type: 'fuel', title: 'Fuel fill-up, 9 gallons', date: '2019-05-01', text: 'Sedan · zephyr road' }) }, { search_vehicles: 'query' }),
+  gymlog: fake({ ...WIDE.gymlog.answers, search_workouts: found({ id: 'w1', type: 'workout', title: 'Back', date: '2019-01-01', text: 'zephyr rower' }) }, { search_workouts: 'query' }),
+  net: fake({ ...WIDE.net.answers, search_network: found({ id: 1, type: 'device', title: 'Zephyr tablet', status: 'blocked', text: '' }) }, { search_network: 'query' }),
+  eats: fake({ ...WIDE.eats.answers, search_food_log: { ...found({ id: 'e1', type: 'entry', title: 'Zephyr bowl', date: '2026-12-31', text: 'Lunch' }), note: 'earlier days are off' } }, { search_food_log: 'query' }),
+  shop: fake({ ...WIDE.shop.answers, search_prices: found({ id: 5, type: 'price', title: 'Zephyr tea', date: '2026-10-01', amount: 4, text: 'North' }) }, { search_prices: 'query' }),
+};
+const toolsCalled = (world, sub) => world.calls.filter((c) => c[0] === sub).map((c) => c[1]);
+
+test("a server's own wide search replaces the calls it covers, and only those", async () => {
+  const { world, by } = await wideSearch({ query: 'zephyrs' }, OWN);
+  const of = (sub) => by[sub].results.map((r) => `${r.type}|${r.title}|${r.amount ?? ''}`).sort();
+  assert.deepEqual(toolsCalled(world, 'money'), ['search_monarch']);
+  assert.deepEqual(toolsCalled(world, 'cars'), ['search_vehicles'], 'no request per vehicle');
+  assert.deepEqual(toolsCalled(world, 'gymlog'), ['search_workouts']);
+  assert.deepEqual(toolsCalled(world, 'net'), ['search_network']);
+  assert.deepEqual(toolsCalled(world, 'eats').sort(), ['list_saved_meals', 'search_food_log', 'search_foods']);
+  assert.deepEqual(of('money'), ['account|Zephyr Checking|$120.50', 'holding|Zephyr Fund|$300.00', 'transaction|Hidden match|-$1.00', 'transaction|Zephyr Air|-$80.00', 'transaction|Zephyr odd|']);
+  assert.match(by.money.results.find((r) => r.id === 't9').link, /transactions\/t9$/);
+  assert.match(by.money.results.find((r) => r.id === 'a1').link, /accounts\/details\/a1$/);
+  assert.deepEqual(of('cars'), ['fuel|Fuel fill-up, 9 gallons|']);
+  assert.deepEqual(of('eats'), ['eaten|Zephyr bowl|', 'meal|Zephyr bowl|']);
+  assert.ok(of('shop').includes('price|Zephyr tea|$4.00'));
+  assert.deepEqual([by.money.status, by.money.reason], ['partial', 'not searched: rules']);
+  assert.match(by.eats.reason, /earlier days are off/);
+  const odd = by.money.results.find((r) => r.id === 'x');
+  assert.match(odd.text, /^zephyr$/, 'the stem is sent, because the source matches part of a word');
+});
+
+test('a wide search still obeys type filters, and budgets still have their own call', async () => {
+  const fuel = await wideSearch({ query: 'zephyr', types: ['fuel'] }, OWN);
+  assert.deepEqual(fuel.sources.filter((s) => s.results.length).map((s) => s.sub), ['cars']);
+  const account = await wideSearch({ query: 'zephyr', types: ['account'] }, OWN);
+  assert.deepEqual(account.by.money.results.map((r) => r.id), ['a1']);
+  const budget = await wideSearch({ query: 'zephyr', types: ['budget'] }, OWN);
+  assert.deepEqual(toolsCalled(budget.world, 'money'), ['get_budgets']);
+});
+
+test('without words to search for, the listing tools are used', async () => {
+  const { world } = await wideSearch({ query: 'after:2026-01-01', sources: ['cars'] }, OWN);
+  assert.ok(toolsCalled(world, 'cars').includes('list_service_history'));
+  assert.ok(!toolsCalled(world, 'cars').includes('search_vehicles'));
+});
+
 test('text inside files counts only when a file has every word', async () => {
   const inside = await search({}, { query: 'lantern tarp', sources: ['files'] });
   assert.deepEqual(inside.by.files.results.map((r) => r.title), ['Lists/camping.docx']);
@@ -298,6 +354,8 @@ test('the widest search of 16 sources stays under the free request limit, with n
   assert.equal(sources.length, 16);
   assert.ok(sources.every((s) => s.status === 'ok'), JSON.stringify(sources.map((s) => [s.sub, s.status, s.reason])));
   assert.ok(world.requests.length <= 46, String(world.requests.length));
+  const own = await wideSearch({ query: 'zephyr lantern tarpaulin budget goal' }, OWN);
+  assert.ok(own.world.requests.length <= 36, `with the wide tools: ${own.world.requests.length}`);
 });
 
 test('a source over the request budget is reported, and at most 6 requests run at once', async () => {

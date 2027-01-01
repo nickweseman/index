@@ -44,6 +44,9 @@ header. Serial numbers, last-4 and order numbers are matched exactly and listed 
    above 10 sources, a source that takes one word at a time gets two words, not three; budgets and goals are read only when the
    query says so or asks for the type; and search tools that take any word get one call. A new source or call needs a saving
    elsewhere, or a wider search tool in that MCP. Sources past the limit are named as skipped.
+   When a server has its own search over everything (`instead` in its adapter: `search_monarch`, `search_vehicles`,
+   `search_workouts`, `search_network`), that one call replaces the calls it covers, and servers without it keep the old ones.
+   A source that says part of it was not searched is labeled partial.
 5. Every source is in the answer with a status. Failures are named, with the index's health probe used to tell slow from down.
 
 ### Adding a source

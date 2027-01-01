@@ -4,6 +4,12 @@
 // adapter: { id, requires: [tool, ...], words, detail?, calls: [call, ...], forEach? }
 //   detail   tools an agent can use to open a record, first one the server has
 //   forEach  { tool, items, id, arg }: run every call once per row of another tool
+// A call with `instead: [tool, ...]` is a server's own search over everything those tools return. When the server has it, it
+// takes the place of their calls, so one request does the work of many. Servers without it keep using the others.
+//   types, typeFrom   the kinds it returns, and the field that says which one a row is
+//   specific          leave out broad words such as "cost": the source behind it is large
+//   loose             kinds that stay even when no word is visible in them (the source matched a field it does not return)
+//   gap               the answer's field that names what could not be searched
 // call: { tool, type, mode, args?, query?, after?, before?, items, map, link?, parse?, words?, phrase?, max?, strict?, echo? }
 //   mode     'terms': the source matches one substring per call, so the most specific words are sent separately
 //            'local': the whole (small) list is fetched once and matched here
@@ -17,8 +23,15 @@
 export const TYPES = [
   'transaction', 'email', 'task', 'service', 'watch', 'maintenance', 'asset', 'purchase', 'document', 'subscription',
   'exercise', 'workout', 'food', 'grocery', 'account', 'recurring', 'rule', 'budget', 'goal', 'finding', 'gym', 'meal', 'cart',
-  'claim', 'device', 'group', 'schedule', 'activity', 'other',
+  'claim', 'fuel', 'holding', 'eaten', 'price', 'device', 'group', 'schedule', 'activity', 'other',
 ];
+
+/** The shape the owner's own search tools answer in. */
+const SEARCH_ROW = { id: 'id', title: 'title', date: 'date', amount: 'amount', text: ['text', 'status'] };
+const ownSearch = (tool, type, extra = {}) => ({
+  tool, type, mode: 'terms', query: 'query', args: { limit: 50 }, items: 'results', strict: true, map: SEARCH_ROW, link: '/', words: '', instead: [], ...extra,
+});
+const DATES = { after: 'after', before: 'before' };
 
 export const ADAPTERS = [
   {
@@ -28,6 +41,15 @@ export const ADAPTERS = [
     slow: true,
     detail: ['get_transaction_details'],
     calls: [
+      ownSearch('search_monarch', 'transaction', {
+        ...DATES, types: ['transaction', 'account', 'recurring', 'rule', 'holding'], typeFrom: 'type', specific: true, loose: ['transaction'], gap: 'not_searched',
+        instead: ['search_transactions', 'get_accounts', 'get_recurring_transactions', 'get_transaction_rules'],
+        words: 'transaction charge cost spend payment paid account balance bank card loan recurring bill subscription due rule holding investment',
+        links: {
+          transaction: 'https://app.monarch.com/transactions/{id}', account: 'https://app.monarch.com/accounts/details/{id}', recurring: 'https://app.monarch.com/recurring',
+          rule: 'https://app.monarch.com/', holding: 'https://app.monarch.com/',
+        },
+      }),
       {
         tool: 'search_transactions', type: 'transaction', words: 'transaction charge cost spend payment paid', mode: 'terms', query: 'search', after: 'start_date', before: 'end_date',
         args: { limit: 40 }, items: '|transactions|results',
@@ -99,6 +121,11 @@ export const ADAPTERS = [
     words: 'car vehicle auto',
     forEach: { tool: 'list_vehicles', items: 'vehicles', id: 'id', arg: 'vehicleId' },
     calls: [
+      ownSearch('search_vehicles', 'service', {
+        ...DATES, types: ['service', 'watch', 'maintenance', 'fuel'], typeFrom: 'type',
+        instead: ['list_vehicles', 'list_service_history', 'list_watch_items', 'list_maintenance_rules'],
+        words: 'service repair maintenance cost price shop watch issue problem interval schedule fuel gas mpg',
+      }),
       {
         tool: 'list_service_history', type: 'service', mode: 'local', args: { limit: 200 }, items: 'entries', words: 'service repair maintenance cost price shop',
         map: { id: 'id', title: 'task', date: 'serviceDate', amount: 'costDollars', context: '^vehicleName', text: ['^vehicleName', 'shop', 'comments'] },
@@ -192,6 +219,9 @@ export const ADAPTERS = [
     words: 'gym lift',
     detail: ['get_session', 'get_exercise_history'],
     calls: [
+      ownSearch('search_workouts', 'workout', {
+        ...DATES, types: ['exercise', 'workout', 'gym'], typeFrom: 'type', instead: ['list_exercises', 'list_sessions', 'list_gyms'], words: 'exercise weight workout session equipment',
+      }),
       {
         tool: 'list_exercises', type: 'exercise', mode: 'local', args: { include_archived: true }, items: 'exercises', words: 'exercise weight',
         map: { id: 'id', title: 'name', context: 'machine', text: ['machine', 'groups[]', 'Best (lb): best_weight_lb', 'notes'] },
@@ -215,6 +245,7 @@ export const ADAPTERS = [
     words: 'food calories nutrition protein',
     detail: ['get_food'],
     calls: [
+      ownSearch('search_food_log', 'eaten', { ...DATES, gap: 'note', words: 'eat eaten ate log meal' }),
       {
         // Plain text. Only the app's own foods count: public food-database hits are not the owner's records.
         tool: 'search_foods', type: 'food', mode: 'terms', phrase: true, max: 1, strict: true, query: 'query',
@@ -257,6 +288,7 @@ export const ADAPTERS = [
     words: 'grocery groceries price food',
     detail: ['get_item'],
     calls: [
+      ownSearch('search_prices', 'price', { ...DATES, words: 'history cost cheapest' }),
       {
         tool: 'list_items', type: 'grocery', mode: 'local', args: { include_inactive: true }, items: 'items',
         map: { id: 'id', title: 'name', context: 'category', text: ['category', 'notes', 'options[].store', 'Listing: options[].listing_id'] },
@@ -274,6 +306,10 @@ export const ADAPTERS = [
     requires: ['list_devices', 'list_groups', 'list_schedules'],
     words: 'wifi network internet',
     calls: [
+      ownSearch('search_network', 'device', {
+        types: ['device', 'group', 'schedule', 'activity'], typeFrom: 'type', instead: ['list_devices', 'list_groups', 'list_schedules', 'get_audit_log'],
+        words: 'device group schedule pause bedtime activity log history',
+      }),
       {
         tool: 'list_devices', type: 'device', mode: 'local', items: 'devices', words: 'device',
         map: { id: 'id', title: 'name', date: 'last_seen', context: 'vendor', text: ['hostname', 'vendor', 'last_ip|ip', 'mac', 'Groups: groups[]', 'reason'] },

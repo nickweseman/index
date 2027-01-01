@@ -131,6 +131,7 @@ const money = (n) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(2)}`;
 
 export function toRecord(row, root, call, timeZone) {
   const { map } = call;
+  const type = call.types?.includes(row[call.typeFrom]) ? row[call.typeFrom] : call.type;
   const number = (spec) => {
     const text = readPath(row, root, spec);
     return text && Number.isFinite(Number(text)) ? Number(text) : null;
@@ -139,14 +140,14 @@ export function toRecord(row, root, call, timeZone) {
   const amount = cents != null ? cents / 100 : map.amount ? number(map.amount) : null;
   const id = readPath(row, root, map.id);
   return {
-    type: call.type,
+    type,
     id,
     title: readPath(row, root, map.title) || id || '(untitled)',
     date: map.date ? toDate(readPath(row, root, map.date), timeZone) : null,
     amount: amount == null ? null : money(amount),
     context: readPath(row, root, map.context),
     text: [...new Set([...(map.text ?? []).map((spec) => readPath(row, root, spec)), call.note].filter(Boolean))].join(' · '),
-    link: httpsLink(row, call.linkField) ?? linkFor(call.link, row),
+    link: httpsLink(row, call.linkField) ?? linkFor(call.links?.[type] ?? call.link, row),
   };
 }
 

@@ -5,7 +5,7 @@ import { checkMcp } from '../health.js';
 import { EXTERNAL_SOURCES, pickAdapter } from './adapters.js';
 import { createClient } from './mcp-client.js';
 import { SourceError, byRank, payloadOf, rank, rowsOf, toRecord } from './normalize.js';
-import { queriesFor } from './query.js';
+import { queriesFor, stem } from './query.js';
 import { saveToken, withTokens } from './tokens.js';
 
 export const SOURCE_TIMEOUT_MS = 3000;
@@ -117,6 +117,13 @@ function requestsFor(call, plan, maxWords) {
     const extra = call.echo ? plan.identifiers.map((q) => ({ args: { ...args, [call.query]: q }, hit: q })) : [];
     return [{ args }, ...extra];
   }
+  if (call.instead) {
+    // These match part of a word, so the stem finds more. A type's own name puts that type first.
+    const words = call.specific && plan.terms.length ? queriesFor(plan, plan.terms.length) : plan.terms;
+    const kinds = plan.types.filter((t) => call.types?.includes(t) && t !== call.loose?.[0]);
+    const query = [...new Set([...words.map((w) => (plan.identifiers.includes(w) ? w : stem(w))), ...kinds])].join(' ');
+    return query ? [{ args: { ...args, [call.query]: query } }] : [];
+  }
   const max = call.max ?? maxWords;
   const words = queriesFor(plan, max);
   const phrase = plan.terms.join(' ');
@@ -124,13 +131,19 @@ function requestsFor(call, plan, maxWords) {
   return queries.map((q) => ({ args: { ...args, [call.query]: q } }));
 }
 
+const typesOf = (call) => call.types ?? [call.type];
+
 /** Runs one adapter. Returns records, best first, and what could not be read. */
 export async function runAdapter(adapter, { client, tools, plan, timeZone, maxWords = MAX_WORDS }) {
   const toolOf = (name) => tools.find((t) => t.name === name);
-  const asked = (c) => (plan.types.length ? plan.types.includes(c.type) : !c.when || c.when.test(plan.text));
-  const calls = adapter.calls.filter(asked);
+  const asked = (c) => (plan.types.length ? typesOf(c).some((t) => plan.types.includes(t)) : !c.when || c.when.test(plan.text));
+  let calls = adapter.calls.filter(asked);
+  // With nothing to search for ("everything since May"), only the listing tools can answer
+  const own = calls.filter((c) => c.instead && requestsFor(c, plan, maxWords).length);
+  const replaced = new Set(own.flatMap((c) => c.instead));
+  calls = calls.filter((c) => (c.instead ? own.includes(c) : !replaced.has(c.tool)));
   let scopes = [{}];
-  if (adapter.forEach) {
+  if (adapter.forEach && !replaced.has(adapter.forEach.tool)) {
     const { tool, items, id, arg } = adapter.forEach;
     const rows = rowsOf(payloadOf(await client.callTool(toolOf(tool), {})), { items });
     scopes = rows.filter((r) => r[id] != null).map((r) => ({ [arg]: r[id] }));
@@ -139,6 +152,7 @@ export async function runAdapter(adapter, { client, tools, plan, timeZone, maxWo
 
   const found = new Map();
   const failures = [];
+  const gaps = [];
   let undated = 0;
   let capped = false;
   await mapWithConcurrency(jobs, CALLS_PER_SOURCE, async ({ call, args, hit }) => {
@@ -146,10 +160,12 @@ export async function runAdapter(adapter, { client, tools, plan, timeZone, maxWo
       const root = payloadOf(await client.callTool(toolOf(call.tool), args));
       const rows = !call.only || call.only(root) ? rowsOf(root, call) : [];
       if (args.limit && rows.length >= args.limit) capped = true;
+      if (call.gap && root?.[call.gap]) gaps.push([root[call.gap]].flat().join(', '));
       for (const row of rows) {
         const record = rank(toRecord(row, root, call, timeZone), plan, `${adapter.words} ${call.words ?? ''}`);
+        if (plan.types.length && !plan.types.includes(record.type)) continue;
         if (hit) record.exact = true;
-        if (!record.exact && !record.matched && plan.terms.length && (call.mode === 'local' || call.strict)) continue;
+        if (!record.exact && !record.matched && plan.terms.length && (call.mode === 'local' || call.strict) && !call.loose?.includes(record.type)) continue;
         if (!record.score) record.score = 0.25; // matched by the source in a field it does not return
         const key = `${record.type}:${record.id || `${record.title}|${record.date}`}`;
         const before = found.get(key);
@@ -169,7 +185,7 @@ export async function runAdapter(adapter, { client, tools, plan, timeZone, maxWo
     }
     return (!plan.after || r.date >= plan.after) && (!plan.before || r.date < plan.before);
   });
-  return { results: results.sort(byRank), undated, capped, failures };
+  return { results: results.sort(byRank), undated, capped, failures, gaps };
 }
 
 const withoutToken = (source) => (source.tokenError ? { status: 'error', reason: 'its saved token could not be read' } : { status: 'no_token', reason: 'no token saved' });
@@ -185,10 +201,10 @@ async function searchSource(source, meta, plan, fetchFn, { timeoutMs, timeZone, 
     const adapter = pickAdapter(meta.tools);
     if (adapter?.slow) timeoutMs *= 2;
     if (!adapter) return done({ status: 'no_search_tool', reason: 'it has no search tool', fresh });
-    if (plan.types.length && !adapter.calls.some((c) => plan.types.includes(c.type))) return done({ status: 'filtered', fresh });
+    if (plan.types.length && !adapter.calls.some((c) => typesOf(c).some((t) => plan.types.includes(t)))) return done({ status: 'filtered', fresh });
     const client = createClient({ url: source.url, token: source.token, fetchFn, stateless: meta.stateless, signal: AbortSignal.timeout(timeoutMs) });
-    const { results, undated, capped, failures } = await runAdapter(adapter, { client, tools: meta.tools, plan, timeZone, maxWords });
-    const partial = failures.length ? await explain(failures[0], source, fetchFn, timeoutMs) : null;
+    const { results, undated, capped, failures, gaps } = await runAdapter(adapter, { client, tools: meta.tools, plan, timeZone, maxWords });
+    const partial = failures.length ? await explain(failures[0], source, fetchFn, timeoutMs) : gaps.length ? { reason: `not searched: ${gaps.join('; ')}` } : null;
     return done({
       status: partial ? 'partial' : 'ok',
       ...(partial ? { reason: partial.reason } : {}),
@@ -264,7 +280,7 @@ export async function listSources(ctx, { refresh = false, timeoutMs = SOURCE_TIM
     const adapter = pickAdapter(meta.tools);
     const seen = { health: 'up', ms: meta.ms, checkedAt: new Date(meta.at).toISOString(), toolCount: meta.tools.length };
     if (!adapter) return { ...row, ...seen, status: 'no_search_tool', reason: 'it has no search tool' };
-    return { ...row, ...seen, status: 'ok', adapter: adapter.id, tools: adapter.calls.map((c) => c.tool), types: [...new Set(adapter.calls.map((c) => c.type))] };
+    return { ...row, ...seen, status: 'ok', adapter: adapter.id, tools: adapter.calls.map((c) => c.tool), types: [...new Set(adapter.calls.flatMap(typesOf))] };
   });
   if (changed) await writeKv(ctx.env.NAMES, TOOLS_KEY, metas);
   return rows;
