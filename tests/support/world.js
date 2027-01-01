@@ -74,6 +74,7 @@ export function createWorld({ down = {}, noToken = [], servers = SERVERS, extraE
   const store = new Map();
   const env = {
     CF_API_TOKEN: 't0ken', CF_ACCOUNT_ID: 'acct', CF_ZONE_ID: 'zone', SITE_HOST: 'index.example.com', MCP_ONLY: 'bank',
+    INSTALL_APPS: JSON.stringify([{ name: 'Sample Phone App', kind: 'IPA', url: 'https://code.example.org/phone' }, { name: 'Sample TV App', kind: 'APK', url: 'https://code.example.org/tv' }]),
     NAMES: { get: async (k) => JSON.parse(store.get(k) ?? 'null'), put: async (k, v) => void store.set(k, v) },
     DB: createD1(),
     TOKEN_KEY: Buffer.alloc(32, 7).toString('base64'),

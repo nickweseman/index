@@ -10,6 +10,8 @@ Pages with Pages Functions; no framework and no dependencies.
   up next". Live since 2027-01-01 (`5dd4396`, PR 5). Checked from outside: `/`, `/search`, `/api/search`, `/oauth/authorize` and
   every `pages.dev` path give a 302 to Access; `/mcp` without a token gives 401 with `resource_metadata`; the discovery
   documents, `/oauth/token` and `/oauth/register` answer. OAuth was tested end to end in unit tests only.
+- **Installed on devices** (2027-01-01): a section for phone and TV apps with no hostname, from the `INSTALL_APPS` variable
+  (`src/installable.js`). They have no health dot and are never sent to `/api/health`, and search does not cover them.
 - **Connect on the page** (2027-01-01): "Connect MCP" on the index opens the source list on `/search`, where a source's bearer
   token is pasted, tried, and saved encrypted in D1 (`src/search/tokens.js`, `/api/connect`, secret `TOKEN_KEY`). Details:
   `README.md` -> Adding a source. Used by the owner for 16 sources.
@@ -54,7 +56,7 @@ Pages with Pages Functions; no framework and no dependencies.
   1 unmonitorable). KV persistence across ticks, 3-failure alert, recovery email, and DNS-removal pruning are proven by
   synthetic end-to-end tests through `workers/watchdog/index.js` `scheduled()`. **Not verified:** real inbox delivery
   from a temporary live DNS record (synthetic test only).
-- Tests: 82 pass (`npm test` — 30 index, 39 search and MCP, 13 watchdog); `npm run build` succeeds.
+- Tests: 83 pass (`npm test` — 31 index, 39 search and MCP, 13 watchdog); `npm run build` succeeds.
 - Verified 2026-12-28 (unit tests): dashboard up/down/timeout/Access-redirect classification, Service Token header
   forwarding (never leaking `CF_API_TOKEN`), unauthenticated MCP `401 Bearer` vs `502`/timeout health checks, and
   `/api/health` host/CSRF validation.
@@ -89,6 +91,7 @@ Pages with Pages Functions; no framework and no dependencies.
 - `src/concurrency.js`: shared bounded concurrency helper (`MAX_CONCURRENT_PROBES = 6`) for Workers' 6-connection limit.
 - `src/handle.js`: response, headers and the error path.
 - `src/discover.js`: reads DNS, Access apps, and KV custom names, filters hostnames, picks names, detects MCP.
+- `src/installable.js`: reads `INSTALL_APPS`.
 - `src/names.js`: KV read/write and validation for custom entry names.
 - `src/health.js`: dashboard (`GET /`) and MCP (`POST /mcp` without bearer token) health probes with optional Access Service Token support.
 - `src/llms.js`: which AI apps used each MCP, from Cloudflare's request analytics.
@@ -152,7 +155,7 @@ step for the owner. Details and secret names: `README.md` -> Deploying.
 ## Environment
 
 - Pages project: build `npm run build`, output `public`, production branch `master`, preview deployments off.
-- Production variables: `SITE_HOST`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `MCP_ONLY` (comma-separated subdomains), the secret
+- Production variables: `SITE_HOST`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `MCP_ONLY` (comma-separated subdomains), `INSTALL_APPS` (JSON), the secret
   `CF_API_TOKEN`, KV namespace binding `NAMES` (for custom entry names), and Access Service Token secrets
   `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` (token `index-health-check`, reusable Service Auth policy
   `Index health check` attached to whole-host private dashboard Access apps).

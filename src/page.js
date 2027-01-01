@@ -775,6 +775,14 @@ const mcpCard = (site, canRename) => {
   );
 };
 
+// No health dot and no data-host: there is nothing to check
+const installCard = ({ name, kind, url }) =>
+  `<li class="card card-dash card-install" data-search="${esc(`${name} ${kind} install`.toLowerCase())}" data-mcp="false" data-llms="">` +
+  `<div class="card-header">` +
+  `<a class="card-link" href="${esc(url)}"><span class="name-row"><span class="name">${esc(name)}</span></span><span class="sub">${esc(new URL(url).hostname)}</span></a>` +
+  `<div class="card-top-actions">${ICONS.arrow}</div>` +
+  `</div>${kind ? `<div class="card-meta"><div class="badges"><span class="badge">${esc(kind)}</span></div></div>` : ''}</li>`;
+
 function renderToolbar(sites) {
   const anyMcp = sites.some((s) => s.hasMcp);
   const activeLlms = [...new Set(sites.flatMap((s) => (s.hasMcp ? s.llms : [])))].sort();
@@ -798,7 +806,7 @@ function renderToolbar(sites) {
   );
 }
 
-export function renderIndex({ sites, namesComplete, llmsComplete, customNamesComplete = true, canRename = false }, build) {
+export function renderIndex({ sites, namesComplete, llmsComplete, customNamesComplete = true, canRename = false, install = { apps: [], ok: true } }, build) {
   const alerts = [];
   if (!namesComplete) {
     alerts.push(
@@ -813,6 +821,11 @@ export function renderIndex({ sites, namesComplete, llmsComplete, customNamesCom
   if (!llmsComplete) {
     alerts.push(
       `<div class="banner" role="status">${ICONS.alert}<span>Cloudflare did not say which AI apps use each MCP, so none are shown.</span></div>`,
+    );
+  }
+  if (!install.ok) {
+    alerts.push(
+      `<div class="banner" role="status">${ICONS.alert}<span>Some installed apps could not be read from the INSTALL_APPS setting, so they are missing below.</span></div>`,
     );
   }
   const alertBlock = alerts.length ? `<div class="alerts">${alerts.join('')}</div>` : '';
@@ -832,6 +845,7 @@ export function renderIndex({ sites, namesComplete, llmsComplete, customNamesCom
   const summaryParts = [
     `${sites.length} ${sites.length === 1 ? 'app' : 'apps'}`,
     ...(mcpCount ? [`${mcpCount} with MCP`] : []),
+    ...(install.apps.length ? [`${install.apps.length} to install`] : []),
   ];
 
   const legend = dashboards.some((s) => s.hasMcp) && llmsComplete
@@ -851,12 +865,19 @@ export function renderIndex({ sites, namesComplete, llmsComplete, customNamesCom
       `<ul class="grid">${mcp.map((s) => mcpCard(s, canRename)).join('')}</ul></section>`
     : '';
 
+  const installSection = install.apps.length
+    ? `<section class="section" data-section="install">` +
+      `<div class="section-head"><div class="section-title"><h2>Installed on devices</h2><span class="section-count">${install.apps.length}</span></div>` +
+      `<p class="about">Phone and TV apps. There is nothing to health-check.</p></div>` +
+      `<ul class="grid">${install.apps.map(installCard).join('')}</ul></section>`
+    : '';
+
   const noResults =
     '<div id="no-results" class="empty" hidden><p>No apps match your current filter.</p>' +
     '<button type="button" id="reset-filters" class="btn-primary">Reset filters</button></div>';
 
   return layout(
-    alertBlock + renderToolbar(sites) + dashboardSection + mcpSection + noResults,
+    alertBlock + renderToolbar(sites) + dashboardSection + mcpSection + installSection + noResults,
     build,
     summaryParts.join(' · '),
   );

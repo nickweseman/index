@@ -55,6 +55,27 @@ test('Access names come only from apps covering the whole host', () => {
   assert.deepEqual([...names], [['one.example.com', 'App One'], ['two.example.com', 'App Two']]);
 });
 
+test('installed apps get their own section with a link and no health check', async () => {
+  const fetchFn = fakeFetch({ dns: [[rec('one.example.com')]], pages: { 'one.example.com': '<title>One</title>' } });
+  const page = async (INSTALL_APPS) => (await handle({ ...env, INSTALL_APPS }, fetchFn, 'b')).text();
+  const html = await page(JSON.stringify([
+    { name: 'Zed <b>', kind: 'APK', url: 'https://code.example.org/zed' },
+    { name: 'Alpha', kind: 'IPA', url: 'https://code.example.org/alpha?a=1&b=2' },
+  ]));
+  const section = html.slice(html.indexOf('data-section="install"'));
+  assert.ok(section.indexOf('Alpha') < section.indexOf('Zed &#60;b&#62;'), 'sorted and escaped');
+  assert.match(section, /href="https:\/\/code\.example\.org\/alpha\?a=1&#38;b=2"/);
+  assert.doesNotMatch(section, /health-dot|data-host|edit-btn/);
+  assert.match(html, /1 app · 2 to install/);
+
+  assert.doesNotMatch(await page(undefined), /data-section="install"|INSTALL_APPS/);
+  assert.match(await page('{broken'), /could not be read from the INSTALL_APPS setting/);
+  const partly = await page(JSON.stringify([{ name: 'Bad', url: 'javascript:alert(1)' }, { name: 'Good', url: 'https://code.example.org/' }]));
+  assert.match(partly, /could not be read/);
+  assert.match(partly, /Good/);
+  assert.doesNotMatch(partly, /javascript:/);
+});
+
 test('names and titles are tidied', () => {
   assert.equal(tidyName('my-app'), 'My app');
   assert.equal(tidyName('TV Thing'), 'TV Thing');

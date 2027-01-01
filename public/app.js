@@ -338,6 +338,7 @@
       let checkedUp = 0;
       for (const card of cards) {
         const host = card.dataset.host || '';
+        if (!host) continue;
         const info = data.results[host];
         const isMcpOnly = card.dataset.mcpOnly === 'true';
         const cardDot = card.querySelector('.card-health');

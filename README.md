@@ -71,6 +71,7 @@ The token is tried first and saved only if it works. It is used from the next se
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | variables | Used to check the Access sign-in again. Without them `/search` and OAuth approval stay closed |
 | `DB` | D1 binding (`index-search`) | OAuth clients, codes and tokens, as hashes, and the encrypted source tokens. Tables are made on first use, so there is no migration step |
 | `NAMES` | KV binding | Also holds the saved source list and tool lists |
+| `INSTALL_APPS` | optional variable | Phone and TV apps for the "Installed on devices" section, as JSON: `[{"name": "Sample", "kind": "IPA", "url": "https://..."}]`. The link must be https. Applies from the next deploy |
 | `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `SITE_HOST`, `MCP_ONLY`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | existing | The index page |
 
 `node scripts/connect-sources.mjs <zone> <subdomain> ... --mint` takes each token from the clipboard, tries it, stores it

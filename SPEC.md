@@ -12,6 +12,8 @@ appears by itself: nobody edits a list.
 - Label each entry with its custom name (if set in KV), else its Cloudflare Access app name, else its page title, else its subdomain. Allow renaming or resetting any entry inline from the page.
 - Separate apps with a page to open ("Dashboards") from those that only serve MCP ("MCP only"). MCP-only entries use
   the same card layout and `/mcp` copy button as Dashboards without a link.
+- List phone and TV apps (IPA, APK) in their own section, with a link and no health status. They have no hostname, so they
+  come from a setting.
 - Mark each dashboard that also has MCP. For every app with MCP, name the AI apps (Claude, Gemini, Meta Muse) that used it
   in the last 7 days.
 - Show live health status on every card (asynchronously after page load so slow/down apps never block rendering):
@@ -32,6 +34,8 @@ appears by itself: nobody edits a list.
 
 ## Approved decisions
 
+- 2027-01-01: installed apps are named by hand in the `INSTALL_APPS` variable, unlike everything else on the page. Reason: the
+  owner asked for them, and nothing in Cloudflare knows about them.
 - 2027-01-01: source tokens can be pasted on `/search` (Connect) instead of being set as Cloudflare secrets. They are saved
   encrypted in D1, with the key in a Cloudflare secret. Reason: the owner wants to connect a new MCP without a terminal.
 - 2027-01-01: search is built for agents first (`search_all`), with a thin `/search` page. Saved searches, recent searches,
