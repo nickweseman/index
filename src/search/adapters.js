@@ -241,7 +241,7 @@ export function genericAdapter(tools) {
         date: 'date|created_at|createdAt|updated_at|updatedAt|modified|last_seen|lastSeen',
         text: ['description|snippet|summary|notes|answer|text', 'status|state', 'category|type', 'vendor', 'ip|ip_address', 'mac|mac_address'],
       },
-      link: '/',
+      link: '/', linkField: 'url',
     }));
   return calls.length ? { id: 'generic', words: '', calls } : null;
 }

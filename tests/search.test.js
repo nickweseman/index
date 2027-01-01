@@ -129,6 +129,12 @@ test('a new MCP subdomain with a search tool joins without a code change', async
   assert.deepEqual(by.notes.results.map((r) => [r.id, r.title, r.date, r.link]), [['n1', 'Equinox key code', '2026-01-05', 'https://notes.example.com/']]);
 });
 
+test('an automatic source can give its own https link per record, and nothing else', async () => {
+  const jobs = { tools: [{ name: 'search_items', inputSchema: { properties: { query: { type: 'string' }, limit: { type: 'integer' } }, required: ['query'] } }], call: () => ({ content: [{ type: 'text', text: JSON.stringify({ count: 2, results: [{ id: 'a#1', title: 'Equinox one', status: 'completed', url: 'https://code.example.org/1' }, { id: 'a#2', title: 'Equinox two', url: 'javascript:alert(1)' }] }) }] }) };
+  const { by } = await search({ servers: { jobs } }, { query: 'equinox' });
+  assert.deepEqual(by.jobs.results.map((r) => r.link).sort(), ['https://code.example.org/1', 'https://jobs.example.com/']);
+});
+
 test('failed sources are named with a reason while the others still answer', async () => {
   const { by, text } = await search({ down: { bank: 'http', files: 'hang', receipts: 'auth', kitchen: 'tool' } }, { query: 'equinox' }, { timeoutMs: 60 });
   assert.equal(by.garage.status, 'ok');

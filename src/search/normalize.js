@@ -143,8 +143,14 @@ export function toRecord(row, root, call, timeZone) {
     amount: amount == null ? null : money(amount),
     context: readPath(row, root, map.context),
     text: [...new Set((map.text ?? []).map((spec) => readPath(row, root, spec)).filter(Boolean))].join(' · '),
-    link: linkFor(call.link, row),
+    link: httpsLink(row, call.linkField) ?? linkFor(call.link, row),
   };
+}
+
+/** A page address the source gives itself. Only https, so a result can never carry a script link. */
+function httpsLink(row, field) {
+  const url = field ? row[field] : null;
+  return typeof url === 'string' && /^https:\/\/\S+$/.test(url) ? url : null;
 }
 
 function linkFor(template, row) {
