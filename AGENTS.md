@@ -12,7 +12,7 @@ Pages with Pages Functions; no framework and no dependencies.
   documents, `/oauth/token` and `/oauth/register` answer. OAuth was tested end to end in unit tests only.
 - **Connect on the page** (2027-01-01): "Connect MCP" on the index opens the source list on `/search`, where a source's bearer
   token is pasted, tried, and saved encrypted in D1 (`src/search/tokens.js`, `/api/connect`, secret `TOKEN_KEY`). Details:
-  `README.md` -> Adding a source. Tested with invented servers; not yet used by the owner with a real token.
+  `README.md` -> Adding a source. Used by the owner for 16 sources.
 - Phase 1 (`5fe5a7f`, `f86f67c`), Dashboards / MCP only split (`7f24831`), and MCP marks with 7-day AI app names
   (`8d72d8d`) are live.
 - UI redesign shipped (`e5210f1`): modern launchpad card grid, neutral slate light/dark palette (`prefers-color-scheme`),
@@ -67,11 +67,10 @@ Pages with Pages Functions; no framework and no dependencies.
 
 ## Where work picks up next
 
-0. Search needs the source tokens before it can return real results. None were on the laptop: every app keeps only a hash, and
-   making new ones would disconnect the AI apps that use the current ones. The owner pastes them
-   under Connect MCP, and runs `scripts/connect-sources.mjs <zone> --mint` for this site's own `/mcp` token. Then the agent
-   redeploys (for the minted one), checks at least 5 real sources and an unreachable one through the live `/mcp`, and records it here.
-   Not tested: Gemini or any other real OAuth client, and the Monarch record link.
+0. Search: the owner connected 16 sources on the page (2027-01-01). `search_items` (Maker-Checker), `search_backups` (backups)
+   and `search_games` (Kill Games) were added in their own repos and need no adapter. Kill Games goes live when its PC pulls it.
+   Next is the owner's choice of what each source should add to search. Mind the limit of 46 requests per search: one wide
+   search tool per MCP costs less than more calls from here. Not tested: Gemini or any other real OAuth client.
 1. Both the index page and `index-watchdog` Worker are live and auto-deploy on push to `master`. Optional watchdog
    follow-ups if wanted later: run the optional live DNS test alert in `README.md` to confirm inbox delivery directly,
    or add `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` secrets to `index-watchdog` to monitor the remaining
