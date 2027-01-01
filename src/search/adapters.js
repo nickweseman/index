@@ -1,0 +1,260 @@
+// Declarative search adapters. One is picked by the tools a server offers, never by its hostname, so this file names no
+// private app, and a new server that offers the same tools works at once.
+//
+// adapter: { id, requires: [tool, ...], words, detail?, calls: [call, ...], forEach? }
+//   detail   tools an agent can use to open a record, first one the server has
+//   forEach  { tool, items, id, arg }: run every call once per row of another tool
+// call: { tool, type, mode, args?, query?, after?, before?, items, map, link?, parse?, words?, phrase?, max?, strict?, echo? }
+//   mode     'terms': the source matches one substring per call, so the most specific words are sent separately
+//            'local': the whole (small) list is fetched once and matched here
+//   query, after, before   the tool's argument names
+//   items    where the rows are: 'a|b' takes the first that is a list, '' is the answer itself, '*' looks for one
+//   map      'a|b' takes the first with a value, 'a[].b' joins a list, '^a' reads the answer's root, 'Label: a' adds a label
+//   link     '/path/{field}' on the source app, or an https:// template. Without one the app has no page for a record
+//   max      how many queries to send (3 if not given). strict: drop rows that contain none of the words
+//   echo     the source also matches fields it does not return (serial, order number), so its identifier hits are exact
+
+export const TYPES = [
+  'transaction', 'email', 'task', 'service', 'watch', 'maintenance', 'asset', 'purchase', 'document', 'subscription',
+  'exercise', 'workout', 'food', 'grocery', 'other',
+];
+
+export const ADAPTERS = [
+  {
+    id: 'transactions',
+    requires: ['search_transactions'],
+    words: 'transaction charge cost spend payment paid',
+    detail: ['get_transaction_details'],
+    calls: [
+      {
+        tool: 'search_transactions', type: 'transaction', mode: 'terms', query: 'search', after: 'start_date', before: 'end_date',
+        args: { limit: 40 }, items: '|transactions|results',
+        map: { id: 'id', title: 'merchant|original_name', date: 'date', amount: 'amount', context: 'category', text: ['category', 'account', 'notes', 'tags[].name'] },
+        link: 'https://app.monarch.com/transactions/{id}',
+      },
+    ],
+  },
+  {
+    id: 'mail',
+    requires: ['search_messages'],
+    words: 'email mail message',
+    detail: ['read_message'],
+    calls: [
+      {
+        tool: 'search_messages', type: 'email', mode: 'terms', query: 'query', args: { limit: 20 }, items: '*',
+        map: {
+          id: 'id|message_id|entry_id|uid', title: 'subject|title', date: 'date|received|received_at|received_time|sent_at',
+          context: 'from|sender|sender_name|sender_email', text: ['from|sender|sender_name|sender_email', 'snippet|preview|body_preview|body', 'account', 'folder'],
+        },
+      },
+    ],
+  },
+  {
+    id: 'tasks',
+    requires: ['find-tasks', 'find-projects'],
+    words: 'task todo reminder',
+    detail: ['fetch-object'],
+    calls: [
+      {
+        tool: 'find-tasks', type: 'task', mode: 'terms', query: 'searchText', args: { limit: 30, responsibleUserFiltering: 'all' }, items: 'tasks',
+        map: { id: 'id', title: 'content', date: 'dueDate', text: ['description', 'labels[]'] },
+        link: 'https://app.todoist.com/app/task/{id}',
+      },
+    ],
+  },
+  {
+    id: 'vehicles',
+    requires: ['list_vehicles', 'list_service_history'],
+    words: 'car vehicle auto',
+    forEach: { tool: 'list_vehicles', items: 'vehicles', id: 'id', arg: 'vehicleId' },
+    calls: [
+      {
+        tool: 'list_service_history', type: 'service', mode: 'local', args: { limit: 200 }, items: 'entries', words: 'service repair maintenance cost price shop',
+        map: { id: 'id', title: 'task', date: 'serviceDate', amount: 'costDollars', context: '^vehicleName', text: ['^vehicleName', 'shop', 'comments'] },
+        link: '/',
+      },
+      {
+        tool: 'list_watch_items', type: 'watch', mode: 'local', items: 'items', words: 'watch issue problem',
+        map: { id: 'id', title: 'title', date: 'firstNotedDate', context: '^vehicleName', text: ['^vehicleName', 'status', 'notes'] },
+        link: '/',
+      },
+      {
+        tool: 'list_maintenance_rules', type: 'maintenance', mode: 'local', items: 'rules', words: 'maintenance interval schedule service',
+        map: { id: 'id', title: 'label', context: '^vehicleName', text: ['^vehicleName', 'description', 'officialSource'] },
+        link: '/',
+      },
+    ],
+  },
+  {
+    id: 'home-assets',
+    requires: ['list_assets', 'list_service_history'],
+    words: 'home house',
+    detail: ['get_asset'],
+    calls: [
+      {
+        tool: 'list_assets', type: 'asset', mode: 'local', args: { include_archived: true }, items: '|assets', words: 'warranty manual model serial appliance',
+        map: {
+          id: 'id', title: 'name', date: 'install_date', context: 'room',
+          text: ['room', 'manufacturer', 'model', 'Serial: serial', 'Warranty until: warranty_until', 'warranty_notes', 'Next due: next_due|next_due.date', 'notes'],
+        },
+        link: '/assets/{id}',
+      },
+      {
+        tool: 'list_service_history', type: 'service', mode: 'local', args: { limit: 200 }, items: 'entries', words: 'service repair maintenance cost price',
+        map: { id: 'id', title: 'task', date: 'service_date', cents: 'cost_cents', context: 'asset_name|asset_id', text: ['asset_name|asset_id', 'provider', 'comments'] },
+        link: '/assets/{asset_id}',
+      },
+      {
+        tool: 'list_watch_items', type: 'watch', mode: 'local', items: '|items', words: 'watch issue problem',
+        map: { id: 'id', title: 'title', date: 'first_noted_date', context: 'asset_name|asset_id', text: ['asset_name|asset_id', 'status', 'notes'] },
+        link: '/assets/{asset_id}',
+      },
+      {
+        tool: 'list_maintenance_rules', type: 'maintenance', mode: 'local', items: '|rules', words: 'maintenance interval schedule service',
+        map: { id: 'id', title: 'title', date: 'next_due', context: 'asset_name|asset_id', text: ['asset_name|asset_id', 'status', 'Last done: last_done', 'notes'] },
+        link: '/assets/{asset_id}',
+      },
+    ],
+  },
+  {
+    id: 'purchases',
+    requires: ['list_items', 'get_claim_packet'],
+    words: 'warranty purchase coverage return claim cost',
+    detail: ['get_item'],
+    calls: [
+      {
+        tool: 'list_items', type: 'purchase', mode: 'local', query: 'query', echo: true, args: { limit: 200 }, items: 'items',
+        map: { id: 'id', title: 'name', date: 'purchaseDate', amount: 'totalUsd', context: 'brand', text: ['brand', 'model', 'merchantName', 'status', 'coverageLayers[].label', 'Covered until: coverageLayers[].endDate'] },
+        link: '/',
+      },
+    ],
+  },
+  {
+    id: 'recurring',
+    requires: ['search', 'list_series'],
+    words: 'subscription recurring renewal bill cost',
+    detail: ['get_series'],
+    calls: [
+      {
+        tool: 'list_series', type: 'subscription', mode: 'local', items: '|series|items',
+        map: { id: 'id', title: 'display_name|merchant_key', date: 'last_seen', amount: 'expected_amount', context: 'category_inferred', text: ['category_inferred', 'cadence', 'status', 'Next: next_expected_date', 'notes', 'owner_tag'] },
+        link: '/',
+      },
+    ],
+  },
+  {
+    id: 'workouts',
+    requires: ['list_exercises', 'list_sessions'],
+    words: 'gym lift',
+    detail: ['get_session', 'get_exercise_history'],
+    calls: [
+      {
+        tool: 'list_exercises', type: 'exercise', mode: 'local', args: { include_archived: true }, items: 'exercises', words: 'exercise weight',
+        map: { id: 'id', title: 'name', context: 'machine', text: ['machine', 'groups[]', 'Best (lb): best_weight_lb', 'notes'] },
+        link: '/',
+      },
+      {
+        tool: 'list_sessions', type: 'workout', mode: 'local', after: 'from', before: 'to', args: { limit: 100 }, items: 'sessions', words: 'workout session',
+        map: { id: 'id', title: 'category', date: 'date', text: ['session_note', 'exercises[].name', 'exercises[].note'] },
+        link: '/',
+      },
+    ],
+  },
+  {
+    id: 'foods',
+    requires: ['search_foods'],
+    words: 'food calories nutrition protein',
+    detail: ['get_food'],
+    calls: [
+      {
+        // Plain text. Only the app's own foods count: public food-database hits are not the owner's records.
+        tool: 'search_foods', type: 'food', mode: 'terms', phrase: true, max: 1, strict: true, query: 'query',
+        parse: { from: 'Held here:', until: '\n\n', line: /^(?<title>.+?) — id (?<id>[0-9a-f-]{36}) — (?<text>[^;]+)/i },
+        map: { id: 'id', title: 'title', text: ['text'] },
+        link: '/foods/{id}/edit',
+      },
+    ],
+  },
+  {
+    id: 'documents',
+    requires: ['find_documents'],
+    words: 'document file list spreadsheet',
+    detail: ['read_document'],
+    calls: [
+      {
+        tool: 'find_documents', type: 'document', mode: 'terms', phrase: true, query: 'query', args: { limit: 15 }, items: 'documents',
+        map: { id: 'path', title: 'path', date: 'modified', text: ['stored'] },
+      },
+    ],
+  },
+  {
+    id: 'groceries',
+    requires: ['list_items', 'get_cart_plan'],
+    words: 'grocery groceries price food',
+    detail: ['get_item'],
+    calls: [
+      {
+        tool: 'list_items', type: 'grocery', mode: 'local', args: { include_inactive: true }, items: 'items',
+        map: { id: 'id', title: 'name', context: 'category', text: ['category', 'notes', 'options[].store', 'Listing: options[].listing_id'] },
+        link: '/',
+      },
+    ],
+  },
+];
+
+/** Hosted MCP servers outside the owner's zone, which DNS cannot discover. */
+export const EXTERNAL_SOURCES = [
+  { sub: 'todoist', name: 'Todoist', host: 'ai.todoist.net', url: 'https://ai.todoist.net/mcp', home: 'https://app.todoist.com', external: true },
+];
+
+const QUERY_KEYS = ['query', 'q', 'search', 'searchtext', 'search_text', 'text', 'keyword', 'keywords', 'term'];
+const READ_NAME = /^(search|find|list|get|lookup|query|read)([-_]|$)/i;
+
+/** The read-only gate. Every call goes through it, including the tools named above. */
+export function isReadTool(tool) {
+  const name = String(tool?.name ?? '').replace(/([a-z])([A-Z])/g, '$1_$2');
+  const a = tool?.annotations ?? {};
+  return READ_NAME.test(name) && a.readOnlyHint !== false;
+}
+
+function queryKeyOf(tool) {
+  const props = tool.inputSchema?.properties ?? {};
+  const isString = (p) => [p?.type].flat().includes('string') || (p?.anyOf ?? []).some((x) => x?.type === 'string');
+  return Object.keys(props).find((k) => QUERY_KEYS.includes(k.toLowerCase()) && isString(props[k]));
+}
+
+/** For a server nobody has written an adapter for: its read-only tools that take a text query. */
+export function genericAdapter(tools) {
+  const rank = (t) => (/search/i.test(t.name) ? 0 : /find|lookup|query/i.test(t.name) ? 1 : 2);
+  const calls = tools
+    .filter(isReadTool)
+    .map((tool) => ({ tool, key: queryKeyOf(tool) }))
+    .filter(({ tool, key }) => key && (tool.inputSchema.required ?? []).every((r) => r === key))
+    .sort((a, b) => rank(a.tool) - rank(b.tool))
+    .slice(0, 2)
+    .map(({ tool, key }) => ({
+      tool: tool.name, type: 'other', mode: 'terms', query: key, items: '*',
+      args: tool.inputSchema.properties.limit ? { limit: 20 } : {},
+      map: {
+        id: 'id|uuid|key|path|url',
+        title: 'title|name|display_name|displayName|subject|label|question|prompt|content|hostname|path|summary',
+        date: 'date|created_at|createdAt|updated_at|updatedAt|modified|last_seen|lastSeen',
+        text: ['description|snippet|summary|notes|answer|text', 'status|state', 'category|type', 'vendor', 'ip|ip_address', 'mac|mac_address'],
+      },
+      link: '/',
+    }));
+  return calls.length ? { id: 'generic', words: '', calls } : null;
+}
+
+/** tools/list -> the adapter to use, or null when the server has nothing to search. */
+export function pickAdapter(tools) {
+  const byName = new Map(tools.map((t) => [t.name, t]));
+  const usable = (name) => byName.has(name) && isReadTool(byName.get(name));
+  const written = ADAPTERS.find((a) => a.requires.every(usable));
+  if (!written) return genericAdapter(tools);
+  return {
+    ...written,
+    calls: written.calls.filter((c) => usable(c.tool)),
+    detail: written.detail?.find((name) => byName.has(name)) ?? null,
+  };
+}

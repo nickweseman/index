@@ -163,6 +163,7 @@ main{flex:1}
   flex-wrap:wrap;
   margin-bottom:1.5rem;
 }
+.topnav{display:flex;gap:.5rem}
 .brand{display:flex;align-items:center;gap:.85rem;min-width:0}
 .brand-icon{width:2.5rem;height:2.5rem;color:var(--accent);flex:none;filter:drop-shadow(0 2px 6px rgba(37,99,235,.22))}
 h1{margin:0;font-size:clamp(1.5rem,3vw,1.875rem);font-weight:700;letter-spacing:-.025em;line-height:1.15}
@@ -675,8 +676,8 @@ footer{
 }
 `;
 
-function layout(content, build, summary = '', includeScript = true) {
-  const scriptTag = includeScript ? `<script src="/app.js?v=${esc(build)}" defer></script>` : '';
+export function layout(content, build, summary = '', script = 'app.js', title = 'Index') {
+  const scriptTag = script ? `<script src="/${script}?v=${esc(build)}" defer></script>` : '';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -685,7 +686,7 @@ function layout(content, build, summary = '', includeScript = true) {
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0c0f14" media="(prefers-color-scheme: dark)">
-<title>Index</title>
+<title>${esc(title)}</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon.svg">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -698,11 +699,14 @@ ${scriptTag}
   <div class="brand">
     ${ICONS.brand}
     <div>
-      <h1>Index</h1>
+      <h1>${esc(title)}</h1>
       ${summary ? `<p class="summary">${esc(summary)}</p>` : ''}
     </div>
   </div>
-  <a class="refresh" href="/">${ICONS.refresh}<span>Refresh</span></a>
+  <nav class="topnav">
+    ${title === 'Index' ? `<a class="refresh" href="/search">${ICONS.search}<span>Search</span></a>` : '<a class="refresh" href="/"><span>All apps</span></a>'}
+    <a class="refresh" href="${title === 'Index' ? '/' : '/search'}">${ICONS.refresh}<span>Refresh</span></a>
+  </nav>
 </header>
 <main>
 ${content}
@@ -817,7 +821,7 @@ export function renderIndex({ sites, namesComplete, llmsComplete, customNamesCom
       `${alertBlock}<div class="empty"><p>No subdomains yet. New ones appear here once they are in Cloudflare DNS.</p></div>`,
       build,
       '0 apps',
-      false,
+      '',
     );
   }
 
@@ -854,7 +858,6 @@ export function renderIndex({ sites, namesComplete, llmsComplete, customNamesCom
     alertBlock + renderToolbar(sites) + dashboardSection + mcpSection + noResults,
     build,
     summaryParts.join(' · '),
-    true,
   );
 }
 
@@ -867,5 +870,5 @@ export const renderError = (build) =>
       `</div>`,
     build,
     '',
-    false,
+    '',
   );

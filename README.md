@@ -13,6 +13,90 @@ All tests run locally with `node --test` and require no network access.
 
 ---
 
+## Search (`/mcp`)
+
+`search_all` is an MCP tool for AI agents: one call searches every MCP server the index discovers, live, and returns
+compact grouped results. `list_sources` is the registry. `/search` is a thin debug page for the same two things.
+
+`search_all(query, sources?, types?, after?, before?, per_source?)`. The filters also work inside the query
+(`source:`, `type:`, `after:`, `before:`). `after` includes its date, `before` does not. Example, on invented data:
+
+```
+"equinox service cost warranty": 14 results in 3 of 8 sources, 1.2s
+NOT SEARCHED, results are incomplete: bank: unreachable (HTTP 530)
+
+## garage (Garage app; link https://garage.example.com/)
+2026-11-19 | service | Front brake pads | $412.50 | 2016 Chevrolet Equinox · Corner Garage · 24 month warranty on parts | id=equinox:1
++ 10 more in garage
+```
+
+Each line is date, type, title, amount, snippet and record ID. A link pattern shared by a group is printed once, in its
+header. Serial numbers, last-4 and order numbers are matched exactly and listed first.
+
+### From discovery to adapter
+
+1. `src/discover.js` finds the MCP hosts (DNS and Access). The list is saved for 10 minutes. There is no list in the code.
+2. The search asks each server for its tools (saved for 6 hours) and picks an adapter **by tool names**, never by hostname.
+3. An adapter in `src/search/adapters.js` is a small config: tool, arguments, where the rows are, which field is which.
+   A server without one still works if it has a read-only tool that takes a text query (`genericAdapter`).
+4. Calls run in parallel, 3 seconds per source, at most 6 requests at once and 46 per search (the Workers Free limit is 50).
+5. Every source is in the answer with a status. Failures are named, with the index's health probe used to tell slow from down.
+
+### Adding a source
+
+Publish the app with an `/mcp` path as usual, then add one secret: `MCP_TOKEN_<SUBDOMAIN>` (capitals, other characters as
+`_`) with its bearer token. It joins at the next search after the saved list expires, or at once with "Check all now" on
+`/search`. Write an adapter only if the automatic one reads its fields badly. Sources with no search tool are listed as gaps.
+
+Servers outside the zone cannot be discovered by DNS. `EXTERNAL_SOURCES` in `adapters.js` lists the only one, Todoist.
+
+### Secrets and settings (Pages project `index-page`, Production)
+
+| Name | Kind | What |
+|---|---|---|
+| `MCP_TOKEN_<SUBDOMAIN>` | secret, one per source | That source's static bearer token. Without it the source is listed as not connected |
+| `MCP_TOKEN_TODOIST` | secret | Todoist token |
+| `MCP_BEARER_TOKEN_HASH` | secret | SHA-256 of this site's own `/mcp` token |
+| `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET_HASH`, `OAUTH_CLIENT_REDIRECTS` | optional | A fixed OAuth client for apps that cannot register themselves |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | variables | Used to check the Access sign-in again. Without them `/search` and OAuth approval stay closed |
+| `DB` | D1 binding (`index-search`) | OAuth clients, codes and tokens, as hashes. Tables are made on first use, so there is no migration step |
+| `NAMES` | KV binding | Also holds the saved source list and tool lists |
+| `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `SITE_HOST`, `MCP_ONLY`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | existing | The index page |
+
+`node scripts/connect-sources.mjs <zone> <subdomain> ... --mint` takes each token from the clipboard, tries it, stores it
+and sets the secret without showing it. `--mint` also makes this site's own token. Secrets apply from the next deploy.
+
+### Privacy and safety decisions
+
+- **Nothing found is stored.** No index, no result cache, no search history, and queries are not logged. Only host names and
+  tool definitions are saved.
+- **Read-only, enforced in code.** Every call passes `isReadTool`, which allows only names that start with search, find, list,
+  get, lookup, query or read, and refuses a tool that says it is not read-only.
+- **A token goes only to its own source.** Redirects are not followed.
+- **No language model here.** The calling agent plans and summarizes better, and no email or bank data goes to another service.
+- Results contain text from emails and files. The server tells agents to treat it as data.
+- `/mcp` and the OAuth machine endpoints bypass Access and check their own tokens. Everything else is behind Access.
+
+### OAuth
+
+Discovery, dynamic registration (10 per 10 minutes, 50 clients), PKCE S256, one scope (`search:read`), 1-hour access tokens
+bound to this `/mcp`, and 30-day refresh tokens that rotate. Reusing an old one ends that approval. To end every OAuth
+connection at once, without touching the bearer token, run this in the D1 console for `index-search`:
+`DELETE FROM oauth_tokens; DELETE FROM oauth_codes;`
+
+### Limits
+
+- Mail searches the folder its server searches by default, the inbox.
+- Links: Monarch's record link is from its known URL pattern and has not been opened by hand. Several apps have no page per
+  record, so their link is the app itself. Mail and documents have no page, so the record ID is the way in.
+- Workouts cover the last 100 sessions; narrow with `after`/`before` for older ones.
+
+Demo on invented data: `node tests/support/demo-server.mjs --down`, then open `http://localhost:8788/search`.
+Screenshots: [home](docs/search/home.jpg), [results with two failed sources](docs/search/results-partial-failure.jpg),
+[phone width](docs/search/phone-width.jpg).
+
+---
+
 ## Watchdog Worker (`workers/watchdog`)
 
 `workers/watchdog` is a standalone Cloudflare Worker with a `*/5 * * * *` cron trigger that reuses the index page's discovery (`src/discover.js`: `listAll`, `hostsFromDns`, `mcpHostsFromAccess`, `namesFromAccess`, `parseMcpOnly`) and health probing (`src/health.js`: `checkMcp`, `checkDashboard`) modules — there is no duplicated or hardcoded hostname list.

@@ -20,6 +20,10 @@ appears by itself: nobody edits a list.
   Up, `5xx`/timeout = Down).
 - If Cloudflare cannot be read, say so. Never show an empty or partial list as if it were complete.
 - Only the owner can open it (Cloudflare Access, One-time PIN).
+- Search: an MCP tool, `search_all`, queries every discovered MCP server live and returns compact results grouped by source,
+  each with date, snippet, record ID and link. Filters for source, type and dates. Sources that fail are named, never left
+  out. Read-only, and no email or financial content is stored. Access is by bearer token or OAuth 2.1. The page for people is
+  a debug view only.
 
 ## Phases
 
@@ -28,6 +32,8 @@ appears by itself: nobody edits a list.
 
 ## Approved decisions
 
+- 2027-01-01: search is built for agents first (`search_all`), with a thin `/search` page. Saved searches, recent searches,
+  question routing by a language model and the summary card from the first brief are left out: the calling agent does that.
 - 2026-12-28: private behind Access, because the list names private apps.
 - 2026-12-28: discovery uses a read-only Cloudflare API token (DNS and analytics on this zone, Access apps on the account), stored
   as an encrypted Pages secret.

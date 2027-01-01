@@ -3,8 +3,11 @@
 A private index page that links to every web app on the owner's subdomains and finds new ones by itself. Cloudflare
 Pages with Pages Functions; no framework and no dependencies.
 
-## Status (as of 2026-12-30)
+## Status (as of 2027-01-01)
 
+- **Unified search** (`src/search/`, `/mcp`, `/search`): federated `search_all` and `list_sources` MCP tools with bearer and
+  OAuth 2.1. Design, secret names, privacy decisions and limits: `README.md` -> Search. Live state and gaps: "Where work picks
+  up next".
 - Phase 1 (`5fe5a7f`, `f86f67c`), Dashboards / MCP only split (`7f24831`), and MCP marks with 7-day AI app names
   (`8d72d8d`) are live.
 - UI redesign shipped (`e5210f1`): modern launchpad card grid, neutral slate light/dark palette (`prefers-color-scheme`),
@@ -46,7 +49,7 @@ Pages with Pages Functions; no framework and no dependencies.
   1 unmonitorable). KV persistence across ticks, 3-failure alert, recovery email, and DNS-removal pruning are proven by
   synthetic end-to-end tests through `workers/watchdog/index.js` `scheduled()`. **Not verified:** real inbox delivery
   from a temporary live DNS record (synthetic test only).
-- Tests: 43 pass (`npm test` — 30 index + 13 watchdog); `npm run build` succeeds.
+- Tests: 75 pass (`npm test` — 30 index, 32 search and MCP, 13 watchdog); `npm run build` succeeds.
 - Verified 2026-12-28 (unit tests): dashboard up/down/timeout/Access-redirect classification, Service Token header
   forwarding (never leaking `CF_API_TOKEN`), unauthenticated MCP `401 Bearer` vs `502`/timeout health checks, and
   `/api/health` host/CSRF validation.
@@ -59,6 +62,10 @@ Pages with Pages Functions; no framework and no dependencies.
 
 ## Where work picks up next
 
+0. Search needs the source tokens before it can return real results. None were on the laptop: every app keeps only a hash, and
+   making new ones would disconnect the AI apps that use the current ones. The owner runs `scripts/connect-sources.mjs`, then
+   the agent redeploys, checks at least 5 real sources and an unreachable one through the live `/mcp`, and records it here.
+   Not tested: Gemini or any other real OAuth client, and the Monarch record link.
 1. Both the index page and `index-watchdog` Worker are live and auto-deploy on push to `master`. Optional watchdog
    follow-ups if wanted later: run the optional live DNS test alert in `README.md` to confirm inbox delivery directly,
    or add `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` secrets to `index-watchdog` to monitor the remaining
@@ -84,6 +91,13 @@ Pages with Pages Functions; no framework and no dependencies.
 - `scripts/build.mjs`: writes the git-ignored `src/build.generated.js` (footer commit).
 - `public/`: static files (`app.js` for search/filtering/copy/rename/health polling, `icon.svg`, `manifest.webmanifest`).
 - `workers/watchdog/`: standalone cron Worker (`index.js`, `watchdog.js`, `wrangler.jsonc`) reusing `src/discover.js` and `src/health.js`.
+- `src/search/`: `query.js` (terms, filters), `adapters.js` (declarative configs, read-only gate), `normalize.js` (answers to
+  records, ranking), `mcp-client.js`, `engine.js` (registry and fan-out), `format.js` (agent text), `mcp-server.js`, `oauth.js`,
+  `access.js` (checks the Access signature), `web.js` (debug page).
+- `functions/mcp.js`, `functions/oauth/*`, `functions/.well-known/[[route]].js`, `functions/search.js`,
+  `functions/api/search.js`, `functions/api/sources.js`: their routes. `public/search.js`: the debug page's script.
+- `scripts/connect-sources.mjs`: stores source tokens from the clipboard.
+- `tests/support/`: invented MCP servers and the local demo server.
 - `README.md`: project overview, watchdog unmonitorable-host documentation, how pushes deploy, and the test-alert guide.
 - `tests/`: invented data on `example.com` (`index.test.js`, `watchdog.test.js`).
 
@@ -118,6 +132,10 @@ Pages with Pages Functions; no framework and no dependencies.
 - Never commit app names, hostnames, account or zone IDs, or the token. They live in Pages environment variables.
 - Send the API token only to `api.cloudflare.com`, never to a listed site.
 - A DNS read failure is a 502 with a message, not an empty list.
+- Search is read-only: every source call goes through `isReadTool`. Never store or log results or queries.
+- Adapters match tool names, never hostnames. Every discovered source is in every answer with a status.
+- Only `/mcp`, `/oauth/token`, `/oauth/register` and `/.well-known/oauth-*` on the custom domain bypass Access.
+- Keep a search under 50 outgoing requests (Workers Free), and keep `functions/` free of a root catch-all.
 
 ## Deploying
 
@@ -137,6 +155,8 @@ step for the owner. Details and secret names: `README.md` -> Deploying.
 - To change its permissions: Manage Account → Account API Tokens (not the profile's API tokens page), then edit the existing
   policy for the zone. In a new policy, zone permissions such as Zone Analytics only appear after switching "Entire Account"
   to "Specified Domains". Save the token at the end. Its value does not change, so no secret update or redeploy is needed.
+- Search adds the D1 binding `DB` (`index-search`), variables `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`, and the secrets
+  `MCP_TOKEN_*` and `MCP_BEARER_TOKEN_HASH`. Access apps "Index (MCP)" and "Index (OAuth)" use the `AI bypass` policy.
 - The Access app "Index" uses the reusable Nick only policy, One-time PIN and a 1-month session.
 - GitHub CLI is not installed on the laptop. The repo was created through the GitHub API with Git's saved login.
 - To rotate the token: roll it under Manage Account → Account API Tokens, update the Pages secret, then redeploy.

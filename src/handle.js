@@ -1,7 +1,7 @@
 import { discover } from './discover.js';
 import { renderError, renderIndex } from './page.js';
 
-const HEADERS = {
+export const HEADERS = {
   'Content-Type': 'text/html; charset=utf-8',
   'Cache-Control': 'private, no-store',
   'Content-Security-Policy':
