@@ -84,6 +84,8 @@ Pages with Pages Functions; no framework and no dependencies.
    live: `search_vehicles` (with every fill-up), `search_workouts` (any age), and a saved text index behind `find_documents`.
    Pushed, but not running until the home PC pulls and restarts each app: `search_monarch`, `search_network`,
    `search_food_log`, `search_prices`, `search_games`. Until then the old calls are used, and "Check all now" picks up the new ones.
+   **Waiting on the owner (away as of 2027-01-01; do not chase):** on the home PC, `git pull` in those five apps' folders and
+   restart each as its own AGENTS.md says, then press "Check all now" on `/search`. Nothing is broken meanwhile.
    Next: after that, run a live search for each (none of these has been searched live through this site yet).
 1. Both the index page and `index-watchdog` Worker are live and auto-deploy on push to `master`. Optional watchdog
    follow-ups if wanted later: run the optional live DNS test alert in `README.md` to confirm inbox delivery directly,
